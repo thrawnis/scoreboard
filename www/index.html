@@ -103,11 +103,18 @@ input[type=checkbox] { flex: none !important; width: 24px; height: 24px; }
 .sports button.on { background: var(--ink); color: var(--bg); font-weight: 700; }
 
 /* dialogs */
-dialog { border: 0; border-radius: 18px; padding: 0; width: min(560px, calc(100vw - 20px)); max-height: calc(100vh - 40px); background: var(--bg); color: var(--ink); }
+/* The dialogs scroll on their own. 100vh on a phone is the height with the browser's bars hidden, which
+   put the end of a long form (the new-match form) out of reach behind them: dvh is the visible height. */
+dialog { border: 0; border-radius: 18px; padding: 0; width: min(560px, calc(100vw - 20px));
+  max-height: calc(100vh - 40px); max-height: calc(100dvh - 24px);
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  background: var(--bg); color: var(--ink); }
 dialog::backdrop { background: rgba(0,0,0,.5); }
+/* While a dialog is open the page behind it doesn't scroll, so a swipe moves the dialog, not the page. */
+html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; }
 .dlg-head { display: flex; align-items: center; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 1; }
 .dlg-head h2 { flex: 1; margin: 0; font-size: 18px; }
-.dlg-body { padding: 14px; }
+.dlg-body { padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
 .teamform { border-left: 4px solid var(--c); padding-left: 10px; margin-bottom: 14px; }
 .teamform.t0 { --c: var(--a); } .teamform.t1 { --c: var(--b); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
