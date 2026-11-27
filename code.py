@@ -194,6 +194,7 @@ HELP = """Commands:
   fill COLOR [secs]    solid colour on both screens (white|red|green|blue|yellow|RRGGBB), default 15 s
   flip                 toggle the bottom panel's mounting: upside-down / upright (restarts)
   devmode             restart with CIRCUITPY writable over USB (history not saved)
+  errors               the error log saved on the board (errors while nobody was watching)
   reboot               restart"""
 
 
@@ -225,8 +226,18 @@ def serial_command(line):
         path = "/api/w/undo" if cmd == "u" else "/api/w/" + cmd
         return app.handle("POST", path, {}, "")[2]
     if cmd == "status":
-        return "%s\nnet %s %s %s  storage=%s" % (app.watch_text(), net["mode"], net["ip"], net["host"],
-                                                "ok" if app.writable else "read-only")
+        gc.collect()
+        return "%s\nnet %s %s %s  storage=%s  free RAM %d" % (app.watch_text(), net["mode"], net["ip"], net["host"],
+                                                             "ok" if app.writable else "read-only", gc.mem_free())
+    if cmd == "errors":
+        out = []
+        for path in ("/data/errors.old.txt", ERROR_LOG):
+            try:
+                with open(path) as f:
+                    out.append(f.read().rstrip())
+            except OSError:
+                pass
+        return "\n".join(t for t in out if t) or "no errors logged"
     if cmd == "api":
         bits = arg.split(None, 2)
         if len(bits) < 2:
@@ -270,14 +281,49 @@ if DEV_MODE:
 
 line = ""
 last_error = 0.0
+memory_errors = []  # when recent MemoryErrors happened
+ERROR_LOG = "/data/errors.txt"  # kept on the board, so a problem during play can be read afterwards
+ERROR_LOG_MAX = 4096  # bytes; then the log starts again (the old one is kept as errors.old.txt)
+
+
+def log_error(text):
+    """Add a line to the error log on the board's flash. Never raises: it is used while things go wrong."""
+    try:
+        try:
+            if os.stat(ERROR_LOG)[6] > ERROR_LOG_MAX:
+                try:
+                    os.remove("/data/errors.old.txt")
+                except OSError:
+                    pass
+                os.rename(ERROR_LOG, "/data/errors.old.txt")
+        except OSError:
+            pass
+        with open(ERROR_LOG, "a") as f:
+            f.write("%d %s\n" % (int(time.time()), text))
+    except Exception:  # read-only (dev mode), full flash, or no memory left
+        pass
 
 
 def report(where, err):
-    """Log an error from the main loop, at most every 5 seconds (it may repeat on every pass)."""
-    global last_error
-    if time.monotonic() - last_error > 5:
-        last_error = time.monotonic()
-        print("%s error: %s %s" % (where, type(err).__name__, err))
+    """Log an error from the main loop, at most every 5 seconds (it may repeat on every pass). Running out
+    of RAM gets a clean-up; if that doesn't help, the board saves and restarts, and the match resumes."""
+    global last_error, memory_errors
+    now = time.monotonic()
+    if isinstance(err, MemoryError):
+        gc.collect()
+        memory_errors = [t for t in memory_errors if now - t < 30] + [now]
+        if len(memory_errors) >= 3:
+            log_error("%s: MemoryError 3 times in 30 s (free %d): restarting" % (where, gc.mem_free()))
+            try:
+                app.flush()
+            except Exception:
+                pass
+            microcontroller.reset()
+    if now - last_error > 5:
+        last_error = now
+        text = "%s error: %s %s (free RAM %d)" % (where, type(err).__name__, err, gc.mem_free())
+        print(text)
+        log_error(text)
 
 
 while True:

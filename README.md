@@ -80,7 +80,11 @@ computer. To copy files over:
 
 `help`, `status`, `a` / `b` (team A / B won the rally), `point` / `loss` (the remote's team / the other
 team), `u` (undo), `api METHOD PATH [JSON]`, `snap` (dump the frame buffer), `flip`,
-`fill COLOR [secs]` (solid colour on both screens, for checking brightness), `devmode`, `reboot`.
+`fill COLOR [secs]` (solid colour on both screens, for checking brightness), `errors`, `devmode`, `reboot`.
+
+Errors the board recovers from are also saved to `data/errors.txt` (with the free RAM at the time), so a
+problem during play can be looked at afterwards: `errors` prints the log. If the board keeps running out of
+RAM (3 times in 30 seconds), it saves and restarts itself, and the match carries on from where it was.
 On Linux you need to be in the `uucp` group to open the port.
 
 ## HTTP API
