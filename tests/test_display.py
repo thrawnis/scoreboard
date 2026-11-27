@@ -84,29 +84,104 @@ class Screens(unittest.TestCase):
         names = sorted(lbl.text for row in p.c_slots for lbl in row)
         self.assertEqual(names, ["AL", "BO", "CY", "DI"])
 
-    def test_a_point_plays_an_animation_then_returns_to_the_court(self):
+    def test_a_point_glows_without_taking_over_the_board(self):
         self.start({"sport": "pickleball", "mode": "doubles"})
         self.api("/api/rally", {"team": 0})
-        self.run_for(0.25)
-        self.assertTrue(self.panel.anim.active)
-        self.assertIs(self.shown(), self.panel.anim.group)
-        self.run_for(4)
-        self.assertFalse(self.panel.anim.active)
-        self.assertIs(self.shown(), self.panel.court_group)
-        self.assertEqual("".join(lbl.text for lbl in self.panel.c_call).strip(), "1-0-2")
+        self.run_for(0.1, step=0.05)
+        p = self.panel
+        self.assertFalse(p.anim.active)
+        self.assertIs(self.shown(), p.court_group)  # the board stays up...
+        self.assertEqual("".join(lbl.text for lbl in p.c_call).strip(), "1-0-2")  # ...with the new score at once
+        ring_a, ring_b = p.c_rings
+        self.assertFalse(ring_a[0][0].hidden)  # team A's court glows
+        self.assertTrue(ring_b[0][0].hidden)
+        first = ring_a[1][0]
+        self.run_for(0.3, step=0.05)
+        self.assertLess(ring_a[1][0] & 0xFF0000, first & 0xFF0000)  # fading
+        self.run_for(0.5, step=0.05)
+        self.assertTrue(all(r.hidden for r in ring_a[0]))  # gone after GLOW_SECS
 
-    def test_point_animation_plays_on_the_scorers_half(self):
-        self.start({"sport": "pickleball", "mode": "doubles"})
-        self.api("/api/rally", {"team": 0})
-        self.run_for(0.75)  # the animation starts on the first update; its caption appears at 30% of 1.2 s
-        a = self.panel.anim
-        self.assertEqual(a.group.y, self.panel.OY[0])  # team A's half of the frame buffer
+    def test_a_point_glow_on_the_standard_layout(self):
+        self.start({"sport": "tennis", "mode": "singles"}, players=(("AL",), ("CY",)))
+        self.api("/api/rally", {"team": 1})
+        self.run_for(0.05, step=0.05)
+        p = self.panel
+        self.assertIs(self.shown(), p.score_group)
+        self.assertEqual(p.scores[1].text, "15")
+        self.assertNotEqual(p.scores[1].color, panel.SCORE)  # lit up
+        self.assertEqual(p.scores[0].color, panel.SCORE)
+        self.run_for(1)
+        self.assertEqual(p.scores[1].color, panel.SCORE)
+
+    def test_game_animation_plays_on_the_scorers_half_over_the_new_score(self):
+        self.start({"sport": "pickleball", "mode": "singles", "games": 3}, players=(("AL",), ("CY",)))
+        for _ in range(11):  # team A serves and wins every rally: game 1
+            self.api("/api/rally", {"team": 0})
+        self.run_for(0.75)
+        p, a = self.panel, self.panel.anim
+        self.assertTrue(a.active)
+        self.assertIs(self.shown(), a.group)
+        self.assertEqual(a.group.y, p.OY[0])  # team A's half of the frame buffer
         self.assertFalse(a.backdrop.hidden)
-        self.assertEqual(a.caption.text, "+1")
-        self.assertFalse(a.caption.hidden)
+        self.assertEqual(a.caption.text, "GAME")
+        self.assertIs(p._base, p.court_group)
+        self.assertEqual("".join(lbl.text for lbl in p.c_call).strip(), "11-0")  # the rest of the board is current
         visible = [k for k, edges in enumerate(a.frames) if not edges[0].hidden]
         self.assertEqual(len(visible), 1)  # one frame at a time, growing
-        self.assertEqual(a.duration, 1.2)
+        self.run_for(3)
+        self.assertFalse(a.active)
+        self.assertIs(self.shown(), p.court_group)
+
+    def test_game_animation_comes_before_switch_ends(self):
+        self.start({"sport": "tennis", "mode": "singles"}, players=(("AL",), ("CY",)))
+        for _ in range(4):  # the first game: players change ends after it
+            self.api("/api/rally", {"team": 0})
+        seen = []
+        for _ in range(40):
+            self.clock.t += 0.1
+            self.panel.update(self.app, NET)
+            name = "anim" if self.shown() is self.panel.anim.group else "msg" if self.shown() is self.panel.msg_group else "other"
+            if not seen or seen[-1] != name:
+                seen.append(name)
+        self.assertEqual(seen[:2], ["anim", "msg"])  # no flicker back and forth
+
+    def test_nothing_is_drawn_on_the_covered_edge(self):
+        """The case covers the outermost LEDs: columns 0 and 63, and frame rows 31 and 32 (the outer edges
+        of the two swapped screens). Checks every visible shape and icon in each layout; text is checked
+        on the board or with a pixel renderer (glyph cells have blank margins this can't see)."""
+        import vectorio
+
+        def shapes(item, ox=0, oy=0):
+            if item.hidden:
+                return
+            if isinstance(item, displayio.Group):
+                for child in item:
+                    yield from shapes(child, ox + item.x, oy + item.y)
+            elif isinstance(item, vectorio.Rectangle):
+                yield ox + item.x, oy + item.y, item.width, item.height
+            elif isinstance(item, displayio.TileGrid) and item.bitmap.width == 8:  # an icon
+                yield ox + item.x, oy + item.y, 8 * getattr(item, "scale", 1), 8
+
+        def check(where):
+            for x, y, w, h in shapes(self.panel.stage):
+                if w == 64 and h in (32, 64):
+                    continue  # the black backgrounds
+                self.assertGreaterEqual(x, 1, where)
+                self.assertLessEqual(x + w, 63, where)
+                self.assertFalse(y <= 31 < y + h or y <= 32 < y + h, "%s: shape at y=%d h=%d" % (where, y, h))
+
+        self.start({"sport": "pickleball", "mode": "doubles"})
+        check("court")
+        self.api("/api/rally", {"team": 0})
+        self.run_for(0.1, step=0.05)
+        check("court glow")
+        self.api("/api/end_match", {})
+        self.start({"sport": "tennis", "mode": "doubles"})
+        check("standard")
+        for _ in range(4):
+            self.api("/api/rally", {"team": 1})
+        self.run_for(1)
+        check("game animation")
 
     def test_match_win_animation_flashes_and_lasts_longer(self):
         self.start({"sport": "pickleball", "mode": "singles"}, players=(("AL",), ("CY",)))

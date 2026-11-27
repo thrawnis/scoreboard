@@ -42,10 +42,31 @@ DOT_OFF = 0x282828
 ALERT = 0xFFC800
 BOX_W, BOX_H = 22, 9  # fits a 4-character player name in the 5x7 font (the court view shows all 5)
 
+# The 3D-printed case covers the outermost row of LEDs all round the board, so nothing is drawn there.
+# As wired (see StackPanel), the board's outer edge is columns 0 and 63, and frame-buffer rows 31 (the
+# bottom of the bottom screen) and 32 (the top of the top screen). Rows 0 and 63 are where the two
+# screens meet in the middle of the board, so they stay usable.
+EDGE = 1
+
+# An ordinary point doesn't take over the board: the new score shows at once and the scorer's court (or
+# name and score) glows briefly, fading back in GLOW_STEPS steps. Games, sets and matches still get the
+# full animation (anim.py).
+GLOW_SECS = 0.6
+GLOW_STEPS = 8
+
 
 def _scale(color, pct):
     r, g, b = (color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF
     return (r * pct // 100) << 16 | (g * pct // 100) << 8 | (b * pct // 100)
+
+
+def _mix(base, peak, amount):
+    """`base` moved towards `peak` by `amount` (0.0-1.0), per colour channel."""
+    out = 0
+    for shift in (16, 8, 0):
+        b, p = (base >> shift) & 0xFF, (peak >> shift) & 0xFF
+        out |= int(b + (p - b) * amount) << shift
+    return out
 
 
 def short_name(name):
@@ -122,6 +143,10 @@ class _Panel:
         self.version = None
         self.last_second = None
         self.celebrated = None
+        self.glow = None  # (team, start time) while a point's glow plays
+        self.glow_step = None  # the glow's current step (0 = brightest), None when there is none
+        self._glow_seen = None
+        self._base = None  # the scoreboard layout a game/match animation plays over
         self._colors_seen = False  # the "colors" setting last applied (False: none yet)
         self.test_until = 0  # a test pattern (see test_fill) holds the display until then
         self.test_group = None
@@ -207,6 +232,18 @@ class _Panel:
     def _is_shown(self, group):
         return self.display.root_group is group
 
+    def _glow_amount(self, t):
+        """How strongly team t's point glow shows now: 1.0 just after the point, easing out to 0."""
+        if self.glow_step is None or self.glow[0] != t:
+            return 0.0
+        left = 1 - self.glow_step / GLOW_STEPS
+        return left * left
+
+    def _glowing(self, t, base, peak=0xFFFFFF):
+        """`base`, or while team t's point glow plays, a blend from `peak` fading back to `base`."""
+        a = self._glow_amount(t)
+        return _mix(base, peak, a) if a else base
+
     def message(self, top=None, bottom=None, small_top=None, small=None, top_color=ALERT, bottom_color=0xFFFFFF):
         self._text(self.msg_top, top)
         self._color(self.msg_top, top_color)
@@ -266,19 +303,29 @@ class _Panel:
             if self.icon is not None:
                 self.icon = (None, self.icon[1])  # rebuild at the new brightness
 
-        # Scoring animation (runs every loop while active).
+        # Scoring celebrations: a glow for an ordinary point, the full animation for a game, set or match.
         c = app.celebrate
         if c and c["n"] != self.celebrated:
             self.celebrated = c["n"]
             if app.meta.get("animations", True) and app.match:
                 t = c["tm"]
-                # on the scorer's half, over a black backdrop (the other half keeps showing the score)
-                self.anim.start(t, c["text"], c["level"], TEAM_COLORS[t], self.pct, self.OY[t], True)
-        if self.anim.active:
-            if self.anim.step():
-                self._show(self.anim.group)
-                return
-            self.version = None  # animation over: redraw the score
+                if c["level"] == "point":
+                    self.anim.stop()
+                    self.glow = (t, time.monotonic())
+                else:
+                    # on the scorer's half, over a black backdrop (the other half shows the new score)
+                    self.glow = None
+                    self.anim.start(t, c["text"], c["level"], TEAM_COLORS[t], self.pct, self.OY[t], True)
+        playing = self.anim.step()
+        if not playing and self._is_shown(self.anim.group):
+            self.version = None  # animation over: show the scoreboard alone again
+        if self.glow is not None:
+            step = int((time.monotonic() - self.glow[1]) * GLOW_STEPS / GLOW_SECS)
+            if step >= GLOW_STEPS:
+                self.glow = None
+            self.glow_step = step if self.glow is not None else None
+        else:
+            self.glow_step = None
 
         m = app.match
         # Start-of-match splash: the sport's icon (double size) and name.
@@ -299,26 +346,33 @@ class _Panel:
         fast = m is not None and m.game.layout == "timed" and m.game.running
         second = int(time.monotonic() * 2)  # half-second ticks for blinking and timers
         tick = int(time.monotonic() * 10) if fast else second  # tenths for a running game clock
-        if app.version == self.version and tick == self.last_second:
+        if app.version == self.version and tick == self.last_second and self.glow_step == self._glow_seen:
+            if playing:
+                self._show(self.anim.group)
             return
         self.version = app.version
         self.last_second = tick
+        self._glow_seen = self.glow_step
         blink_on = second % 2 == 0
 
         if m is None:
             self.start_screen(net or {}, second // 6)  # rotate every 3 seconds
             return
-        if app.alert and app.alert["k"] == "switch":
+        if app.alert and app.alert["k"] == "switch" and not playing:  # after any game/set animation
             self.message("SWITCH", "ENDS", top_color=ALERT, bottom_color=ALERT if blink_on else 0x806000)
             return
         v = m.view(app.clock())
         key = icons.icon_key(m.d["cfg"])
         if v["layout"] == "timed":
             self.draw_timed(v, key, blink_on)
-            self._show(self.timed_group)
+            group = self.timed_group
         else:
-            group = self.draw(v, app.clock(), second, blink_on, key)  # a layout may pick its own group
-            self._show(group or self.score_group)
+            group = self.draw(v, app.clock(), second, blink_on, key) or self.score_group  # a layout may pick its own group
+        if playing:
+            self._base = group  # the animation covers the scorer's half; the rest shows this, up to date
+            self._show(self.anim.group)
+        else:
+            self._show(group)
 
 
 class StackPanel(_Panel):
@@ -342,7 +396,6 @@ class StackPanel(_Panel):
         # on top of the scoreboard and cover only the panel of the team that scored.
         self.stage = displayio.Group()
         self._shown = None
-        self._base = None  # last scoreboard layout shown (what an animation plays over)
         self.court_group = None  # court diagram (pickleball, badminton), built on first use
         self.start_group = None  # the Wi-Fi details shown before a match, built on first use
         # A full-screen black layer under everything. Changing it (see _show) makes the display redraw the
@@ -351,11 +404,14 @@ class StackPanel(_Panel):
         bg_pal[0] = 0x000000
         self._bg = vectorio.Rectangle(pixel_shader=bg_pal, width=self.W, height=64, x=0, y=0)
         display.root_group = self.stage
-        # centre the full-screen layouts on the taller board
-        self.msg_top.anchored_position = (32, 14)
-        self.msg_bottom.anchored_position = (32, 50)
-        self.msg_small_top.anchored_position = (32, 20)
-        self.msg_small.anchored_position = (32, 44)
+        # Centre the full-screen messages on the taller board. The screens are swapped as wired, so the
+        # top lines go in the second half of the frame buffer (the top screen) and the bottom lines in
+        # the first, each kept clear of the board's covered outer edge.
+        self.msg_top.anchored_position = (32, 36)  # top screen, rows 4-17 as seen
+        self.msg_small_top.anchored_position = (32, 34)
+        self.msg_bottom.anchor_point = (0.5, 1.0)
+        self.msg_bottom.anchored_position = (32, 28)  # bottom screen, rows 46-59 as seen
+        self.msg_small.anchored_position = (32, 30)
         self.splash_big.y = 12
         self.splash_name.anchored_position = (32, 50)
         self._show(self.msg_group)
@@ -365,8 +421,8 @@ class StackPanel(_Panel):
         # serve marker when there's no player to highlight (foosball): beside the score
         self.balls = [self._rect(34, oy + 13, 3, 3) for oy in self.OY]
         self.names = [self._label(self.small, TEAM_COLORS[t], (0.0, 0.0), (1, self.OY[t])) for t in (0, 1)]
-        self.timer = self._label(self.small, TIMER, (1.0, 0.0), (self.W, 0))  # top panel, right
-        self.scores = [self._label(self.big, SCORE, (0.5, 1.0), (self.SCORE_X, oy + H)) for oy in self.OY]
+        self.timer = self._label(self.small, TIMER, (1.0, 0.0), (self.W - EDGE, 0))  # top panel, right
+        self.scores = [self._label(self.big, SCORE, (0.5, 1.0), (self.SCORE_X, oy + H - EDGE)) for oy in self.OY]
         self.mids = [self._label(self.mid, GAMES, (0.5, 0.0), (self.BOX_X + BOX_W // 2, oy + 10)) for oy in self.OY]
         self.inits = [
             [self._label(self.tiny, PLAYER, (0.5, 0.5), (self.BOX_X + BOX_W // 2, oy + self.ROWS_Y[r] + BOX_H // 2 + 1))
@@ -424,7 +480,7 @@ class StackPanel(_Panel):
             lines = ["NO WI-FI", "", ""]
         self._text(self.s_title, "SCOREBOARD")
         for lbl, text in zip(self.s_lines, lines):
-            self._text(lbl, text[:16])  # 16 characters fit across the screen
+            self._text(lbl, text[:15])  # 15 characters fit inside the covered edge
         self._show(self.start_group)
 
     # ---------------------------------------------------------------- standard layout
@@ -466,10 +522,23 @@ class StackPanel(_Panel):
         self.c_frames = []
         self.c_slots = []  # [team][column] player name; column 0 = left on the board
         for t, cy in enumerate(self.COURT_Y):
-            frame, pal = self._outline(0, cy, W, self.COURT_HS[t], g)  # the team's court, in the team's colour
+            # the team's court, in the team's colour, inside the covered outer columns
+            frame, pal = self._outline(EDGE, cy, W - 2 * EDGE, self.COURT_HS[t], g)
             frame.hidden = False
             self.c_frames.append((frame, pal))
             self.c_slots.append([self._label(self.tiny, PLAYER, (0.5, 0.5), (16 + 32 * c, cy + 10), g) for c in (0, 1)])
+        # The point glow: a ring just inside each court's line, shown in the team's colour after a point
+        # and fading out. Players, the ball and the dividers never reach these rows and columns.
+        self.c_rings = []
+        for t, cy in enumerate(self.COURT_Y):
+            x, y, w, h = EDGE + 1, cy + 1, W - 2 * EDGE - 2, self.COURT_HS[t] - 2
+            pal = displayio.Palette(1)
+            sides = [vectorio.Rectangle(pixel_shader=pal, width=rw, height=rh, x=rx, y=ry)
+                     for rx, ry, rw, rh in ((x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h))]
+            for r in sides:
+                r.hidden = True
+                g.append(r)
+            self.c_rings.append((sides, pal))
         # a line down the middle of each court, in the team's colour, between its two service courts
         self.c_div = []
         for t, cy in enumerate(self.COURT_Y):
@@ -481,7 +550,7 @@ class StackPanel(_Panel):
         # Added last so it runs unbroken over the ends of the dividers.
         self.c_net = []
         for y in (0, 63):
-            rect, pal = self._rect(0, y, W, 1, g)
+            rect, pal = self._rect(EDGE, y, W - 2 * EDGE, 1, g)
             rect.hidden = False
             self.c_net.append(pal)
         self.court_group = g
@@ -537,6 +606,13 @@ class StackPanel(_Panel):
         for t, cy in enumerate(self.COURT_Y):
             self._fill(self.c_frames[t][1], TEAM_COLORS[t])
             self._fill(self.c_div[t], TEAM_COLORS[t])
+            sides, ring_pal = self.c_rings[t]
+            glow = self._glow_amount(t)
+            if glow:
+                self._fill(ring_pal, _mix(0x000000, TEAM_COLORS[t], glow))
+            for r in sides:
+                if r.hidden != (not glow):
+                    r.hidden = not glow
             ball = self.c_ball[t]
             serve_col = None  # set once, below: never hide-then-show (the display refreshes in between)
             # The two screens are swapped (the Pico's cable plugs into the bottom screen), so the first
@@ -599,8 +675,10 @@ class StackPanel(_Panel):
             rows = (oy + self.ROWS_Y[0], oy + self.ROWS_Y[1])
             single = oy + self.SINGLE_Y
             self._text(self.names[t], short_name(v["names"][t])[:self.NAME_CHARS].upper())
-            self._color(self.names[t], 0x000000 if (v["over"] and v["winner"] == t and not blink_on) else TEAM_COLORS[t])
+            self._color(self.names[t], 0x000000 if (v["over"] and v["winner"] == t and not blink_on)
+                        else self._glowing(t, TEAM_COLORS[t]))
             self._text(self.scores[t], v["big"][t])
+            self._color(self.scores[t], self._glowing(t, SCORE))
             self._text(self.mids[t], v["mid"][t] if tennis_like else " ")
             players = v["players"][t]
             is_serving = server is not None and server[0] == t
@@ -641,9 +719,9 @@ class StackPanel(_Panel):
         g = displayio.Group()
         W = self.W
         self.t_names = [self._label(self.small, TEAM_COLORS[t], (0.0, 0.0), (1, self.OY[t]), g) for t in (0, 1)]
-        self.t_clock = self._label(self.small, 0xFFFFFF, (1.0, 0.0), (W, 0), g)  # top panel, right
-        self.t_period = self._label(self.small, TIMER, (1.0, 0.0), (W, self.OY[1]), g)  # bottom panel, right
-        self.t_big = [self._label(self.big, SCORE, (0.5, 1.0), (W // 2, oy + H), g) for oy in self.OY]
+        self.t_clock = self._label(self.small, 0xFFFFFF, (1.0, 0.0), (W - EDGE, 0), g)  # top panel, right
+        self.t_period = self._label(self.small, TIMER, (1.0, 0.0), (W - EDGE, self.OY[1]), g)  # bottom panel, right
+        self.t_big = [self._label(self.big, SCORE, (0.5, 1.0), (W // 2, oy + H - EDGE), g) for oy in self.OY]
         self.t_mid = [self._label(self.mid, SCORE, (0.5, 0.5), (W // 2, oy + 21), g) for oy in self.OY]
         self.timed_group = g
 
@@ -653,7 +731,7 @@ class StackPanel(_Panel):
         clock = v["clock"]
         for t in (0, 1):
             self._text(self.t_names[t], short_name(v["names"][t])[:self.NAME_CHARS].upper())
-            self._color(self.t_names[t], TEAM_COLORS[t])
+            self._color(self.t_names[t], self._glowing(t, TEAM_COLORS[t]))
         if v["over"]:
             self._text(self.t_clock, "FINAL")
             self._color(self.t_clock, 0xFFFFFF)
@@ -672,5 +750,5 @@ class StackPanel(_Panel):
             off = v["over"] and v["winner"] == t and not blink_on
             self._text(self.t_big[t], text if big_ok else " ")
             self._text(self.t_mid[t], " " if big_ok else text)
-            self._color(self.t_big[t], 0x000000 if off else SCORE)
-            self._color(self.t_mid[t], 0x000000 if off else SCORE)
+            self._color(self.t_big[t], 0x000000 if off else self._glowing(t, SCORE))
+            self._color(self.t_mid[t], 0x000000 if off else self._glowing(t, SCORE))

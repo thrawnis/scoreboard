@@ -1,7 +1,8 @@
-# The scoring animation: short and the same for every sport, played on the scoring team's half of
+# The game / set / match animation: the same for every sport, played on the winning team's half of
 # the board (64x32, under a black backdrop). A frame in the team's colour grows out from the middle,
-# then the caption ("+1", "GOAL!", "GAME", "MATCH"...) appears in the middle. For a game or match the
-# caption flashes and the animation lasts longer.
+# then the caption ("GAME", "SET", "MATCH"...) appears in the middle. For a set or match the caption
+# flashes and the animation lasts longer. (An ordinary point only makes the scorer's court glow; see
+# panel.py.) The largest frame stays 1 pixel inside the half, clear of the case's covered edge.
 #
 # Every shape is made once and only shown or hidden while it plays (nothing is resized or rebuilt),
 # which keeps it cheap in RAM and free of flicker.
@@ -56,11 +57,13 @@ class Animator:
     def _show_frame(self, k):
         if k == self.shown:
             return
+        # Show the new frame before hiding the old one: the display can refresh in between, and a moment
+        # with no frame at all would flicker.
+        for e in self.frames[k]:
+            e.hidden = False
         if self.shown is not None:
             for e in self.frames[self.shown]:
                 e.hidden = True
-        for e in self.frames[k]:
-            e.hidden = False
         self.shown = k
 
     def start(self, team, text, level, team_color, pct, oy=0, cover=True):
@@ -78,6 +81,9 @@ class Animator:
         self._show_frame(0)
         self.t0 = time.monotonic()
         self.active = True
+
+    def stop(self):
+        self.active = False
 
     def step(self):
         """Advance the animation; returns False once it has finished."""

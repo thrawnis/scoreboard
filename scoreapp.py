@@ -375,6 +375,10 @@ class App:
             self.celebrate = {"n": n, "tm": g.scored, "level": level, "text": text}
         if m.game.switch_now:
             self.alert = {"k": "switch", "until": e["t"] + 8}
+        elif self.alert and self.alert["k"] == "switch" and e["k"] in ("r", "u", "adj"):
+            # The reminder is out of date: the point that called for it was undone or corrected, or play
+            # has already gone on. Don't keep the score hidden behind it.
+            self.alert = None
         if now_over and not was_over:
             self._save_record("final")
         elif was_over and not now_over:

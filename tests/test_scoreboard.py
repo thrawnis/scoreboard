@@ -120,6 +120,19 @@ class PickleballRules(Board):
         self.assertEqual(self.call_text(), before)
 
 
+    def test_switch_ends_reminder_goes_when_its_point_is_undone(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, [{"name": "A", "players": ["AL"]}, {"name": "B", "players": ["CY"]}])
+        for _ in range(6):  # 6-0: half way to 11
+            self.rally(0)
+        self.assertEqual(self.app.alert["k"], "switch")
+        self.ok("POST", "/api/undo")
+        self.assertIsNone(self.app.alert)
+        self.rally(0)  # the same point again: remind again
+        self.assertEqual(self.app.alert["k"], "switch")
+        self.rally(0)  # play went on
+        self.assertIsNone(self.app.alert)
+
+
 class Remote(Board):
     def test_point_and_loss_follow_the_remote_team(self):
         self.start()  # team A serves; the remote defaults to team B
