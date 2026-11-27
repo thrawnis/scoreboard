@@ -373,7 +373,7 @@ class App:
                 text = {"game": "GAME", "unit": g.unit, "match": "MATCH"}[level]
             n = self.celebrate["n"] + 1 if self.celebrate else 1
             self.celebrate = {"n": n, "tm": g.scored, "level": level, "text": text}
-        if m.game.switch_now:
+        if m.game.switch_now and not m.over():  # no reminder once the match is decided
             self.alert = {"k": "switch", "until": e["t"] + 8}
         elif self.alert and self.alert["k"] == "switch" and e["k"] in ("r", "u", "adj"):
             # The reminder is out of date: the point that called for it was undone or corrected, or play
@@ -422,7 +422,8 @@ class App:
         err = m.next_game(self._new_id(), self.clock())
         if err:
             raise ApiError(400, err)
-        self.alert = None
+        if self.alert and self.alert["k"] != "switch":  # a set that ended on an odd game: still switch
+            self.alert = None
         self._changed(save_now=True)
 
     # ---------------------------------------------------------------- views

@@ -133,6 +133,74 @@ class PickleballRules(Board):
         self.assertIsNone(self.app.alert)
 
 
+
+SINGLES = [{"name": "A", "players": ["AL"]}, {"name": "B", "players": ["CY"]}]
+
+
+class SwitchEnds(Board):
+    """When the board reminds players to change ends."""
+
+    def games(self, winners):
+        for t in winners:  # one game each, won to love
+            for _ in range(4):
+                self.rally(t)
+
+    def test_tennis_set_ending_on_an_odd_game(self):
+        self.start({"sport": "tennis", "games": 3}, SINGLES)
+        self.games([0, 1, 0, 1, 0, 1, 0, 0])  # 5-3
+        self.app.alert = None
+        self.games([0])  # 6-3: the set's 9th game
+        self.assertTrue(self.app.match.game.over)
+        self.assertEqual(self.app.alert["k"], "switch")
+        self.ok("POST", "/api/next_game")
+        self.assertEqual(self.app.alert["k"], "switch")  # still shown while set 2 starts
+
+    def test_tennis_set_ending_on_an_even_game_then_first_game_of_next_set(self):
+        self.start({"sport": "tennis", "games": 3}, SINGLES)
+        self.games([0, 1, 0, 1, 0, 1, 0, 1, 0])  # 5-4
+        self.app.alert = None
+        self.games([0])  # 6-4: 10 games, no change of ends yet
+        self.assertIsNone(self.app.alert)
+        self.ok("POST", "/api/next_game")
+        self.games([1])  # first game of set 2
+        self.assertEqual(self.app.alert["k"], "switch")
+
+    def test_tennis_tiebreak_set(self):
+        self.start({"sport": "tennis", "games": 3}, SINGLES)
+        self.games([0, 1] * 6)  # 6-6
+        for _ in range(7):
+            self.rally(0)
+        self.assertEqual(self.app.match.game.games, [7, 6])
+        self.assertEqual(self.app.alert["k"], "switch")  # game 13
+
+    def test_no_reminder_when_the_match_is_over(self):
+        self.start({"sport": "tennis", "games": 1}, SINGLES)
+        self.games([0, 1, 0, 1, 0, 1, 0, 0])  # 5-3
+        self.app.alert = None
+        self.games([0])  # 6-3 wins the match
+        self.assertTrue(self.app.match.over())
+        self.assertIsNone(self.app.alert)
+
+    def test_indoor_volleyball_only_in_the_deciding_set(self):
+        self.start({"sport": "volleyball", "variant": "indoor", "games": 1}, SINGLES)
+        for _ in range(8):
+            self.rally(0)
+        self.assertIsNone(self.app.alert)  # a single set to 25: no change at 8
+        self.start({"sport": "volleyball", "variant": "indoor", "games": 3}, SINGLES)
+        m = self.app.match
+        for t in (0, 1):  # one set each: the third decides
+            for _ in range(25):
+                self.rally(t)
+            self.ok("POST", "/api/next_game")
+        self.assertEqual(m.game._target(), 15)
+        for _ in range(8):
+            self.rally(0)
+        self.assertEqual(self.app.alert["k"], "switch")
+
+    def test_blank_team_name_gets_the_default(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, [{"name": "   ", "players": ["AL"]}, {"name": "", "players": ["CY"]}])
+        self.assertEqual([t["name"] for t in self.app.match.d["teams"]], ["TEAM A", "TEAM B"])
+
 class Remote(Board):
     def test_point_and_loss_follow_the_remote_team(self):
         self.start()  # team A serves; the remote defaults to team B

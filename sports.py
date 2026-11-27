@@ -156,7 +156,7 @@ def clean_teams(raw, cfg):
     count = players_per_team(cfg)
     for i in range(team_count(cfg)):
         t = _team_raw(raw, i)
-        name = str(t.get("name") or ("TEAM %s" % "ABCDEF"[i])).strip()[:16]
+        name = str(t.get("name") or "").strip()[:16] or "TEAM %s" % "ABCDEF"[i]  # blank or spaces: the default
         players = t.get("players") if isinstance(t.get("players"), list) else []
         clean = []
         for p in range(count):
@@ -599,7 +599,7 @@ class VolleyballGame(BaseGame):
                 every = 5 if self._deciding() else 7
                 if (self.scores[0] + self.scores[1]) % every == 0:
                     self.switch_now = True
-            else:
+            elif self._deciding():  # indoor: at 8 points, in the deciding set only
                 self._switch_check(8)
         self._check(team, self._target(), 2)
 
@@ -787,12 +787,11 @@ class TennisSet(BaseGame):
         self.serving = 1 - self.serving
         self.server_idx = self.team_idx[self.serving] if self.doubles else 0
         sg = self.cfg["set_games"]
+        self._odd_game_switch()  # also after a set's last game, when it's odd (e.g. 6-3)
         if self.games[team] >= sg and self.games[team] - self.games[other] >= 2:
             self.winner = team
             self.level = "unit"
             return
-        if self.cfg.get("switch_ends") and (self.games[0] + self.games[1]) % 2 == 1:
-            self.switch_now = True
         if self.games[0] == sg and self.games[1] == sg:
             self.tb = True
             self.tb_first = self.serving
@@ -801,8 +800,14 @@ class TennisSet(BaseGame):
     def _win_set(self, team):
         if not self.match_tb:
             self.games[team] += 1
+            self._odd_game_switch()  # a tiebreak set ends on game 13
         self.winner = team
         self.level = "unit"
+
+    def _odd_game_switch(self):
+        """Players change ends after every odd game of a set, the set's last game included."""
+        if self.cfg.get("switch_ends") and (self.games[0] + self.games[1]) % 2 == 1:
+            self.switch_now = True
 
     def _tb_server(self):
         turn = (self.points[0] + self.points[1] + 1) // 2
