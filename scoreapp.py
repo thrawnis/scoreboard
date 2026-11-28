@@ -574,7 +574,7 @@ class App:
                     "server_num": g.server_num,
                     "show_server": g.show_server,
                     "side": g.side(),
-                    "right": g.right,
+                    "right": list(g.right),  # a copy: badge() below tries points out on the live list
                     "positions": g.positions(),
                     "call": g.call(),
                     "callsub": m.callsub(),
