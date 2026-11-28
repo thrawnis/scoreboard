@@ -840,8 +840,9 @@ class TennisSet(BaseGame):
         if p >= 3 and q >= 3:
             return "Deuce" if p == q else ("Ad in" if p > q else "Ad out")
         if p == q:
-            return "%s-All" % TENNIS_CALL[p]
-        return "%s-%s" % (TENNIS_CALL[p], TENNIS_CALL[q])
+            return "%s-All" % TENNIS_CALL[min(p, 3)]
+        # min(): a correction can set "Ad" (4) against less than 40, which used to break every request
+        return "%s-%s" % (TENNIS_CALL[min(p, 3)], TENNIS_CALL[min(q, 3)])
 
     def serve_text(self, teams):
         court = "deuce" if self.side() == "R" else "ad"
