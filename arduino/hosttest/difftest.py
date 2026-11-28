@@ -94,7 +94,11 @@ class Pair:
         msg = dict(msg, t=CLOCK.wall, m=CLOCK.mono)
         self.proc.stdin.write(json.dumps(msg) + "\n")
         self.proc.stdin.flush()
-        return json.loads(self.proc.stdout.readline())
+        line = self.proc.stdout.readline()
+        if not line:
+            code = self.proc.wait()
+            raise AssertionError("the C++ app stopped (exit status %s) on: %s" % (code, json.dumps(msg)[:600]))
+        return json.loads(line)
 
     def close(self):
         self.proc.stdin.close()
@@ -106,6 +110,9 @@ class Pair:
         self.calls += 1
         raw = raw if raw is not None else ("" if body is None else json.dumps(body))
         query = query or {}
+        # The Python app caches the match state until something changes, so its clock text goes stale
+        # (harmless: the web app counts the clock itself). The C++ app doesn't cache; compare fresh states.
+        self.py._cache = None
         code, ctype, text = self.py.handle(method, path, query, raw)
         cc = self._send({"op": "req", "method": method, "path": path, "query": query, "body": raw})
         if code != cc["code"] or ctype != cc["ctype"]:

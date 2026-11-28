@@ -76,6 +76,7 @@ struct JsonBody : Body {
   JsonDocument doc;
   void emit(Sink &sink) override {
     SinkWriter w(sink);
+    fullPrecision(doc.as<JsonVariant>());  // timestamps to the millisecond (json.h)
     serializeJson(doc, w);
     w.flush();
   }
@@ -188,7 +189,9 @@ bool App::readJson(const string &path, JsonDocument &doc) {
 
 void App::write(const string &path, const JsonDocument &doc) {
   string tmp = path + ".tmp";
-  if (!fs.writeJson(tmp, doc)) {
+  JsonDocument out(doc);  // a copy: the timestamps become text (json.h); the original stays numbers
+  fullPrecision(out.as<JsonVariant>());
+  if (!fs.writeJson(tmp, out)) {
     writable = false;
     return;
   }
