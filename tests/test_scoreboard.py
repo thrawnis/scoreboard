@@ -262,6 +262,23 @@ class SmallReplies(Board):
             self.assertEqual(json.load(f), self.app.match.d)
 
 
+class FoundByTheCppPort(Board):
+    """Bugs the differential test against the C++ port found in this Python version."""
+
+    def test_state_reports_the_right_court_players_as_they_are(self):
+        # badge() tries points out on the game; that used to change the list the state had already taken
+        self.start()  # pickleball doubles: badges try a point that swaps the server's courts
+        st = json.loads(self.ok("GET", "/api/state"))
+        self.assertEqual(st["match"]["game"]["right"], self.app.match.game.right)
+        self.assertEqual(st["match"]["game"]["right"], [0, 0])
+
+    def test_tennis_correction_to_ad_against_love_keeps_the_board_answering(self):
+        self.start({"sport": "tennis", "mode": "singles"}, SINGLES)
+        self.ok("POST", "/api/adjust", {"g": [0, 0], "p": [0, 4], "sv": 0})
+        st = json.loads(self.ok("GET", "/api/state"))  # used to fail: IndexError in the call
+        self.assertEqual(st["match"]["game"]["call"], "Love-40")
+
+
 class Robustness(Board):
     def test_finished_match_state(self):
         self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
