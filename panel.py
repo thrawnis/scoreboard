@@ -119,8 +119,9 @@ class _OutlineBox:
         self._inner.y = value + 1
 
 
-def make_panel(display):
-    return StackPanel(display)
+def make_panel(display, pct=100):
+    """`pct`: the saved brightness, so the start-up screens use it before the app's settings are loaded."""
+    return StackPanel(display, pct)
 
 
 class _Panel:
@@ -128,7 +129,7 @@ class _Panel:
 
     W = 64
 
-    def __init__(self, display):
+    def __init__(self, display, pct=100):
         self.display = display
         self.small = bitmap_font.load_font("/fonts/6x10.bdf")
         self.tiny = bitmap_font.load_font("/fonts/5x7.bdf")  # player names (2-4 characters)
@@ -138,7 +139,7 @@ class _Panel:
         self.small.load_glyphs(" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-+/")
         self.mid.load_glyphs(" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-!+")
         self.big.load_glyphs("0123456789AD")
-        self.pct = 100
+        self.pct = pct
         self._labels = []  # every label, so brightness can be reapplied (labels are unhashable)
         self.version = None
         self.last_second = None
@@ -392,8 +393,8 @@ class StackPanel(_Panel):
     DOT_Y = 10
     NAME_CHARS = 5  # leaves room on the right of the name row for the timer / clock
 
-    def __init__(self, display):
-        super().__init__(display)
+    def __init__(self, display, pct=100):
+        super().__init__(display, pct)
         # Everything is shown through one stage group, so a scoring animation can sit
         # on top of the scoreboard and cover only the panel of the team that scored.
         self.stage = displayio.Group()

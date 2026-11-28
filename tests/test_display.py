@@ -233,6 +233,12 @@ class Screens(unittest.TestCase):
         self.assertEqual(panel.TEAM_COLORS[:2], [0xFF7000, 0xA060FF])
         self.assertIs(self.shown(), self.panel.court_group)
 
+    def test_start_up_message_uses_the_saved_brightness(self):
+        p = panel.make_panel(displayio.FakeDisplay(), 40)  # as code.py does, before the app is loaded
+        p.message("STARTING", small="WI-FI...", top_color=0xFFFFFF)
+        self.assertEqual(p.msg_top.color, 0x666666)  # white at 40%
+        self.assertEqual(p.msg_small.color, 0x666666)
+
     def test_start_screen_font_is_freed_during_a_match_and_rebuilt_after(self):
         self.run_for(0.5)
         p = self.panel

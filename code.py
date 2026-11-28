@@ -67,14 +67,27 @@ displayio.release_displays()
 matrix = rgbmatrix.RGBMatrix(width=WIDTH, height=HEIGHT, tile=2, serpentine=SERPENTINE, bit_depth=5,
                              doublebuffer=True, **PINOUTS[PINOUT])
 framebuffer = memoryview(matrix)
-display = framebufferio.FramebufferDisplay(matrix, auto_refresh=True)
+# A new display shows CircuitPython's own console (with its Blinka logo) at full brightness, and it stayed
+# up while the fonts loaded. So it's made without refreshing, blanked, and only then left to refresh.
+display = framebufferio.FramebufferDisplay(matrix, auto_refresh=False)
+display.root_group = displayio.Group()
+display.refresh()
+display.auto_refresh = True
 try:
     supervisor.status_bar.console = False
     supervisor.status_bar.display = False
 except AttributeError:
     pass
 
-panel = make_panel(display)
+
+def _brightness():
+    try:
+        return max(5, min(100, int(_meta().get("brightness", 100))))
+    except (TypeError, ValueError):
+        return 100
+
+
+panel = make_panel(display, _brightness())  # the saved brightness from the first thing shown
 panel.message("STARTING", small="WI-FI...", top_color=0xFFFFFF)
 
 # ---------------------------------------------------------------- storage
