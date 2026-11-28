@@ -538,11 +538,27 @@ class App:
             ctype, payload = self._route(method, path.rstrip("/"), body)
             return 200, ctype, payload
         except ApiError as err:
-            return err.code, "application/json", json.dumps({"error": err.message, "state": self.state()})
+            return self._error(err.code, err.message)
         except (TypeError, ValueError, KeyError, IndexError, AttributeError) as err:
-            # A well-formed request with a malformed value (e.g. {"brightness": null}): refuse it. Letting
-            # it escape would stop code.py's main loop, and with it the whole scoreboard.
-            return 400, "application/json", json.dumps({"error": "bad request (%s)" % err, "state": self.state()})
+            # A well-formed request with a malformed value (e.g. {"brightness": null}), or a bug: refuse it.
+            # Letting it escape would stop code.py's main loop, and with it the whole scoreboard.
+            return self._error(400, "bad request (%s: %s)" % (type(err).__name__, err))
+        except MemoryError:
+            raise  # code.py frees memory, and restarts the board if that doesn't help
+        except Exception as err:  # anything else is a bug: say so instead of answering nothing
+            return self._error(500, "scoreboard error (%s: %s)" % (type(err).__name__, err))
+
+    def _error(self, code, message):
+        """An error reply, with the current state when it can be built: a bug in state() itself must not
+        stop every request from being answered (the phone could then do nothing at all)."""
+        out = {"error": message}
+        try:
+            out["state"] = self.state()
+        except MemoryError:
+            raise
+        except Exception:
+            pass
+        return code, "application/json", json.dumps(out)
 
     def _route(self, method, path, body):
         js = "application/json"

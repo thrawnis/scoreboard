@@ -1240,7 +1240,8 @@ class Match:
         if g.over:
             if g.layout != "standard":
                 return "Final"
-            return "Final · %s %d" % (g.unit.capitalize(), self.d["cur"]["n"])
+            # (CircuitPython's str has no capitalize())
+            return "Final · %s%s %d" % (g.unit[:1], g.unit[1:].lower(), self.d["cur"]["n"])
         return g.serve_text(self.d["teams"])
 
     def act(self, e):

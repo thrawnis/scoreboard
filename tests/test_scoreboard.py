@@ -201,6 +201,31 @@ class SwitchEnds(Board):
         self.start({"sport": "pickleball", "mode": "singles"}, [{"name": "   ", "players": ["AL"]}, {"name": "", "players": ["CY"]}])
         self.assertEqual([t["name"] for t in self.app.match.d["teams"]], ["TEAM A", "TEAM B"])
 
+
+class Robustness(Board):
+    def test_finished_match_state(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
+        for _ in range(11):
+            self.rally(0)
+        st = json.loads(self.ok("GET", "/api/state"))
+        self.assertEqual(st["match"]["game"]["callsub"], "Final · Game 1")
+
+    def test_requests_are_still_answered_when_state_fails(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
+
+        def broken():
+            raise AttributeError("'str' object has no attribute 'capitalize'")
+
+        self.app.state = broken
+        code, _, text = self.call("GET", "/api/state")
+        self.assertEqual(code, 400)
+        self.assertIn("capitalize", json.loads(text)["error"])  # an answer the phone can show
+        code, _, text = self.call("POST", "/api/rally", {"team": 5})
+        self.assertEqual(code, 400)
+        self.assertNotIn("state", json.loads(text))
+        del self.app.state
+        self.ok("POST", "/api/end_match")  # and the board can still be put right from the phone
+
 class Remote(Board):
     def test_point_and_loss_follow_the_remote_team(self):
         self.start()  # team A serves; the remote defaults to team B
