@@ -14,6 +14,7 @@
 #include <string>
 
 #include "../scoreboard/app.h"
+#include "../scoreboard/display.h"
 
 namespace fsys = std::filesystem;
 
@@ -97,6 +98,23 @@ int main() {
       out["ok"] = true;
     } else if (op == "watch") {
       out["text"] = a->watchText();
+    } else if (op == "frame") {  // the LEDs at this moment: 64 rows of RGB565 (hex), frame-buffer order
+      static Display disp;
+      static Canvas cv;
+      NetInfo net;
+      net.mode = in["mode"] | "ap";
+      net.ap_ssid = "Scoreboard";
+      net.ap_password = "pickleball";
+      net.ssid = "Home";
+      net.ip = in["ip"] | "192.168.4.1";
+      disp.render(*a, net, mono, cv);
+      JsonArray rows = out["rows"].to<JsonArray>();
+      for (int y = 0; y < 64; y++) {
+        char hex[64 * 4 + 1];
+        for (int x = 0; x < 64; x++) snprintf(hex + x * 4, 5, "%04x", cv.px[y * 64 + x]);
+        rows.add(std::string(hex));
+      }
+      out["turn"] = disp.startTurn;
     } else if (op == "celebrate") {
       out["n"] = a->celebrate.n;
       out["tm"] = a->celebrate.tm;
