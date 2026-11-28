@@ -84,9 +84,9 @@ class Bitmap:
 
 
 class TileGrid:
-    def __init__(self, bitmap, pixel_shader=None, **kwargs):
+    def __init__(self, bitmap, pixel_shader=None, x=0, y=0, **kwargs):
         self.bitmap, self.pixel_shader = bitmap, pixel_shader
-        self.x = self.y = 0
+        self.x, self.y = x, y
         self.hidden = False
         self._parent = None
 

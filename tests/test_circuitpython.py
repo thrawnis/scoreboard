@@ -10,7 +10,7 @@ import re
 import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-BOARD_FILES = ("anim.py", "boot.py", "code.py", "colors.py", "httpfix.py", "icons.py", "panel.py",
+BOARD_FILES = ("anim.py", "boot.py", "code.py", "colors.py", "httpfix.py", "icons.py", "panel.py", "qr.py",
                "scoreapp.py", "sports.py")
 # str methods CPython has and CircuitPython 9 doesn't
 MISSING = ("capitalize", "casefold", "title", "swapcase", "zfill", "ljust", "rjust", "expandtabs",

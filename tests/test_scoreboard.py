@@ -286,6 +286,52 @@ class Robustness(Board):
         del self.app.state
         self.ok("POST", "/api/end_match")  # and the board can still be put right from the phone
 
+class WifiSettings(Board):
+    def saved(self):
+        with open(os.path.join(self.dir, "wifi.json")) as f:
+            return json.load(f)
+
+    def test_saving_again_with_an_empty_password_keeps_it(self):
+        self.ok("POST", "/api/wifi", {"ssid": "Home", "password": "secret123"})
+        self.ok("POST", "/api/wifi", {"ssid": "Home", "password": ""})
+        self.assertEqual(self.saved(), {"ssid": "Home", "password": "secret123"})
+
+    def test_a_new_network_does_not_get_the_old_password(self):
+        self.ok("POST", "/api/wifi", {"ssid": "Home", "password": "secret123"})
+        self.ok("POST", "/api/wifi", {"ssid": "Cafe", "password": ""})
+        self.assertEqual(self.saved(), {"ssid": "Cafe", "password": ""})
+
+    def test_open_network_clears_the_password(self):
+        self.ok("POST", "/api/wifi", {"ssid": "Home", "password": "secret123"})
+        self.ok("POST", "/api/wifi", {"ssid": "Home", "password": "", "open": True})
+        self.assertEqual(self.saved(), {"ssid": "Home", "password": ""})
+
+    def test_a_new_password_replaces_the_old(self):
+        self.ok("POST", "/api/wifi", {"ssid": "Home", "password": "secret123"})
+        self.ok("POST", "/api/wifi", {"ssid": "Home", "password": "newpass99"})
+        self.assertEqual(self.saved()["password"], "newpass99")
+
+
+class SideOutNotice(Board):
+    def test_a_side_out_is_announced_and_a_point_is_not(self):
+        self.start()  # 0-0-2: team A serving, its second server
+        self.rally(1)
+        self.assertEqual(self.app.celebrate["level"], "serve")
+        self.assertEqual(self.app.celebrate["text"], "SIDE OUT")
+        self.assertEqual(self.app.celebrate["tm"], 1)
+        self.rally(0)
+        self.assertEqual(self.app.celebrate["text"], "2ND SERVER")
+        self.rally(1)
+        self.assertEqual(self.app.celebrate["level"], "point")
+
+    def test_match_point_in_the_state(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
+        for _ in range(10):
+            self.rally(0)
+        self.assertEqual(self.app.match.point(), (0, "MATCH POINT"))
+        self.assertEqual(self.app.match.view()["point"], (0, "MATCH POINT"))  # what the board shows as MP
+
+
 class Remote(Board):
     def test_point_and_loss_follow_the_remote_team(self):
         self.start()  # team A serves; the remote defaults to team B

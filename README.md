@@ -38,8 +38,14 @@ Top to bottom as you see it: the score call, team B's court (blue), team A's cou
 - **Case edge:** the board's case covers the outermost row of LEDs all round, so nothing is drawn there
   (`EDGE` in `panel.py`). As wired, that's columns 0 and 63 and frame-buffer rows 31 and 32; rows 0 and 63
   are where the screens meet in the middle and are still used.
-- **Start screen** (no match running): the Wi-Fi name, the password masked after its first character, and
-  the IP address, in the smallest font (4x6), so you can join without opening anything.
+- **Start screen** (no match running, or a finished match left alone for 3 minutes): it takes turns
+  showing a QR code that a phone camera reads as "join this Wi-Fi" (the board's own network only: a home
+  network's password is never shown), a QR code that opens the app, and the details as text (the Wi-Fi
+  name, the password masked after its first character, and the IP address, in the 4x6 font). The QR
+  codes are made on the board (`qr.py`) and cross the middle of the board, where the screens meet.
+- **GP / SP / MP / BP** (game, set, match or break point) replace the idle timer, in the colour of the
+  team that has it. After a rally that only moves the serve, **SIDE OUT** or **SERVER 2** shows there for
+  2 seconds in the serving team's colour (S/OUT, SRV 2 in the standard layout).
 
 Sports: pickleball, tennis, badminton, ping pong, volleyball, racquetball, foosball, air hockey, shuffleboard,
 and timed games (basketball, soccer, hockey, football, custom). Every sport is two teams.
@@ -111,6 +117,17 @@ can be missing even with plenty free. So nothing big is built in one piece: ever
 pieces of about 512 bytes (`iter_json` in `scoreapp.py`, chunked HTTP), save files are written the same
 way, and a phone that already has the latest state gets a few bytes (`{"same": true}`) instead of the whole
 state every second. The start screen's font is unloaded during a match.
+
+## The web app
+
+- After each point you tap, a message says what happened, with an **Undo** button for a mis-tap.
+- If the phone can't reach the board (phones often leave a Wi-Fi network without internet for mobile
+  data), a red banner says so: scores tapped then don't count.
+- Saving Wi-Fi settings with the password box empty keeps the saved password; tick "No password" for an
+  open network.
+- **Add to Home Screen** gives it an icon (`www/manifest.json`, icons drawn by `tools/make_icons.py`). On
+  an iPhone it then opens full screen; Android adds a shortcut that opens in the browser (installing as an
+  app needs https, which the board doesn't have).
 
 ## Remembered players
 

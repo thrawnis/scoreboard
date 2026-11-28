@@ -14,6 +14,7 @@
 # (a scoring animation plays on the scorer's own half).
 
 import gc
+import sys
 import time
 
 import displayio
@@ -53,6 +54,10 @@ EDGE = 1
 # full animation (anim.py).
 GLOW_SECS = 0.6
 GLOW_STEPS = 8
+NOTICE_SECS = 2  # "SIDE OUT" / "SERVER 2" after a rally that only moved the serve
+FINISHED_IDLE_SECS = 180  # a finished match left alone this long gives way to the start screen
+NOTICE_SHORT = {"SIDE OUT": "S/OUT", "2ND SERVER": "SRV 2"}  # for the standard layout's narrow slot
+NOTICE_WIDE = {"2ND SERVER": "SERVER 2"}  # the court view: fits between the games-won dots
 
 
 def _scale(color, pct):
@@ -147,6 +152,7 @@ class _Panel:
         self.glow = None  # (team, start time) while a point's glow plays
         self.glow_step = None  # the glow's current step (0 = brightest), None when there is none
         self._glow_seen = None
+        self.notice = None  # (text, team, until) after a side-out or the second server's turn
         self._base = None  # the scoreboard layout a game/match animation plays over
         self._colors_seen = False  # the "colors" setting last applied (False: none yet)
         self.test_until = 0  # a test pattern (see test_fill) holds the display until then
@@ -262,12 +268,23 @@ class _Panel:
                 rect.hidden = i >= v["need"]
                 self._fill(pal, TEAM_COLORS[t] if i < v["won"][t] else DOT_OFF)
 
-    def _center_text(self, v, now, second):
-        """Idle timer, alternating with a short status (e.g. TB) when there is one."""
+    POINT_CODES = {"MATCH POINT": "MP", "SET POINT": "SP", "GAME POINT": "GP", "BREAK POINT": "BP"}
+
+    def _center_text(self, v, now, second, wide=False):
+        """Idle timer, alternating with a short status (e.g. TB) when there is one. At game, set, match or
+        break point that shows instead of the timer, in the colour of the team that has it. Right after
+        a side-out (or the second server's turn) that is said instead, in the colour of the team serving.
+        `wide`: the court view's centred slot (8 characters) rather than the standard layout's (5)."""
         if v["over"]:
             return ("MATCH" if v["match_over"] else v["unit"]), 0xFFFFFF
+        if self.notice and time.monotonic() < self.notice[2]:
+            text, t, _ = self.notice
+            return (NOTICE_WIDE if wide else NOTICE_SHORT).get(text, text[:8 if wide else 5]), TEAM_COLORS[t]
         if v["status"] and (second // 4) % 2 == 1:
             return "TB" if v["status"] == "TIEBREAK" else v["status"][:5], ALERT
+        if v.get("point"):
+            t, what = v["point"]
+            return self.POINT_CODES.get(what, what[:5]), TEAM_COLORS[t]
         return fmt_secs(now - v["last_t"]), TIMER
 
     def test_fill(self, color, seconds):
@@ -308,7 +325,10 @@ class _Panel:
         c = app.celebrate
         if c and c["n"] != self.celebrated:
             self.celebrated = c["n"]
-            if app.meta.get("animations", True) and app.match:
+            self.notice = None
+            if c["level"] == "serve":  # a side-out or the second server: said for a moment, animations or not
+                self.notice = (c["text"], c["tm"], time.monotonic() + NOTICE_SECS)
+            elif app.meta.get("animations", True) and app.match:
                 t = c["tm"]
                 if c["level"] == "point":
                     self.anim.stop()
@@ -360,6 +380,11 @@ class _Panel:
 
         if m is None:
             self.start_screen(net or {}, second // 6)  # rotate every 3 seconds
+            return
+        if m.over() and app.clock() - m.game.last_t > FINISHED_IDLE_SECS:
+            # A finished match nobody has touched for a while: show how to join instead, for the next
+            # players. The match stays as it was; any change (undo, a new match) brings the board back.
+            self.start_screen(net or {}, second // 6)
             return
         if app.alert and app.alert["k"] == "switch" and not playing:  # after any game/set animation
             self.message("SWITCH", "ENDS", top_color=ALERT, bottom_color=ALERT if blink_on else 0x806000)
@@ -456,10 +481,16 @@ class StackPanel(_Panel):
 
     # ---------------------------------------------------------------- start-up
 
-    def start_screen(self, net, step):
-        """Shown until a match starts: how to join the scoreboard, all at once in the small font. The
-        password is masked after its first character. Every line sits wholly on one screen: nothing may
-        cross the middle of the canvas, where the two screens meet."""
+    # The start screen takes turns, so the QR codes stay up long enough to scan:
+    #   JOIN WI-FI + a QR code a phone camera reads as "join this network" (the board's own network only)
+    #   OPEN THE APP + a QR code of the app's address
+    #   the details as text (network, password with all but its first character as dashes, address)
+    START_TURNS = (("wifi", 8), ("url", 8), ("text", 5))  # (what, seconds)
+    QR_LIGHT = 0xA0A0A0  # the code's light modules: dimmer than white, which is easier on phone cameras
+
+    def start_screen(self, net, step=None):
+        """Shown until a match starts: how to join the scoreboard. Text lines each sit wholly on one
+        screen; a QR code is centred on the whole board, across the middle where the screens meet."""
         if self.start_group is None:
             # The smallest font (4x6, public domain), with lower-case letters: the Wi-Fi name and the first
             # character of the password are shown exactly as written (the rest of the password is dashes).
@@ -472,6 +503,12 @@ class StackPanel(_Panel):
             # 32-63), the password and the address on the other, each pair centred on its screen.
             self.s_title = self._label(micro, ALERT, (0.5, 0.0), (32, 40), g)
             self.s_lines = [self._label(micro, 0xFFFFFF, (0.5, 0.0), (32, y), g) for y in (51, 7, 18)]
+            # Above and below a QR code: rows 5-10 and 52-57 as seen (canvas rows 37 and 20)
+            self.s_qr_head = self._label(micro, ALERT, (0.5, 0.0), (32, 37), g)
+            self.s_qr_foot = self._label(micro, 0xFFFFFF, (0.5, 0.0), (32, 20), g)
+            self.s_qr_pal = displayio.Palette(2)
+            self.s_qr = {}  # what -> (text it encodes, [tile grids])
+            self.s_turn = None
             self.start_group = g
         mode = net.get("mode")
         if mode == "ap":
@@ -481,19 +518,89 @@ class StackPanel(_Panel):
             lines = [net.get("ssid") or "", "", net.get("ip") or ""]
         else:
             lines = ["NO WI-FI", "", ""]
+        codes = {}
+        if mode == "ap":
+            import qr  # only for the start screen
+            codes["wifi"] = qr.wifi_text(net.get("ap_ssid") or "", net.get("ap_password") or "")
+        if mode in ("ap", "station") and net.get("ip"):
+            codes["url"] = "http://%s/" % net["ip"]
+        turns = [t for t in self.START_TURNS if t[0] == "text" or t[0] in codes]
+        now = int(time.monotonic())
+        cycle = sum(secs for _, secs in turns)
+        at, turn = now % cycle, turns[-1][0]
+        for what, secs in turns:
+            if at < secs:
+                turn = what
+                break
+            at -= secs
+        if self.s_qr_pal[0] != _scale(self.QR_LIGHT, self.pct):
+            self.s_qr_pal[0] = _scale(self.QR_LIGHT, self.pct)
+            self.s_qr_pal[1] = 0x000000
+        for what, text in codes.items():
+            if what not in self.s_qr or self.s_qr[what][0] != text:
+                self._make_qr(what, text)
         self._text(self.s_title, "SCOREBOARD")
         for lbl, text in zip(self.s_lines, lines):
             self._text(lbl, text[:15])  # 15 characters fit inside the covered edge
+        if turn != self.s_turn:
+            self.s_turn = turn
+            for what, (_, tiles) in self.s_qr.items():
+                for t in tiles:
+                    t.hidden = what != turn
+            for lbl in [self.s_title] + self.s_lines:
+                lbl.hidden = turn != "text"
+            self.s_qr_head.hidden = self.s_qr_foot.hidden = turn == "text"
+            if turn == "wifi":
+                self._text(self.s_qr_head, "JOIN WI-FI")
+                self._text(self.s_qr_foot, (net.get("ap_ssid") or "")[:15])
+            elif turn == "url":
+                self._text(self.s_qr_head, "OPEN THE APP")
+                self._text(self.s_qr_foot, (net.get("ip") or "")[:15])
         self._show(self.start_group)
 
+    def _make_qr(self, what, text):
+        """The QR code for `text`, as two tile grids: the top screen's part and the bottom screen's (the
+        frame buffer has them the other way round, see StackPanel). 2 light modules of margin all round,
+        which scanners need, and 1 LED per module."""
+        import qr
+        old = self.s_qr.pop(what, None)
+        if old:
+            for t in old[1]:
+                self.start_group.remove(t)
+        rows = qr.matrix(text)
+        if rows is None:  # too long for the board (a very long network name and password)
+            return
+        n, quiet = len(rows), 2
+        size = n + 2 * quiet
+        x0 = y0 = (64 - size) // 2  # as seen; 15 for the 29-module Wi-Fi code: rows and columns 15-47
+        top = 32 - y0  # rows on the top screen
+        tiles = []
+        for first, count, canvas_y in ((0, top, y0 + 32), (top, size - top, 0)):
+            bm = displayio.Bitmap(size, count, 2)  # value 0 = light (the palette's first colour), 1 = dark
+            for py in range(count):
+                my = first + py - quiet
+                if 0 <= my < n:
+                    row = rows[my]
+                    for mx in range(n):
+                        if row[mx]:
+                            bm[mx + quiet, py] = 1
+            tile = displayio.TileGrid(bm, pixel_shader=self.s_qr_pal, x=x0, y=canvas_y)
+            tile.hidden = True
+            self.start_group.append(tile)
+            tiles.append(tile)
+        self.s_qr[what] = (text, tiles)
+        self.s_turn = None  # show or hide it with the rest
+
     def free_start_screen(self):
-        """Drop the start screen and its font (all 95 glyphs of 4x6) once a match is on: a few KB of RAM
-        that would otherwise stay taken all game. It is rebuilt the next time it's needed."""
+        """Drop the start screen, its font (all 95 glyphs of 4x6) and its QR codes once a match is on: a
+        few KB of RAM that would otherwise stay taken all game. It is rebuilt the next time it's needed."""
         if self.start_group is None or self._is_shown(self.start_group):
             return
-        gone = [self.s_title] + self.s_lines
+        gone = [self.s_title, self.s_qr_head, self.s_qr_foot] + self.s_lines
         self._labels = [lbl for lbl in self._labels if not any(lbl is g for g in gone)]
-        self.start_group = self.s_title = self.s_lines = None
+        self.start_group = self.s_title = self.s_lines = self.s_qr_head = self.s_qr_foot = None
+        self.s_qr = {}
+        sys.modules.pop("qr", None)  # the QR encoder's code too: imported again if needed
         gc.collect()
 
     # ---------------------------------------------------------------- standard layout
@@ -670,7 +777,7 @@ class StackPanel(_Panel):
             for i, (rect, pal) in enumerate(self.c_dots[t]):
                 rect.hidden = i >= v["need"]
                 self._fill(pal, TEAM_COLORS[t] if i < v["won"][t] else DOT_OFF)
-        text, color = self._center_text(v, now, second)
+        text, color = self._center_text(v, now, second, wide=True)
         self._text(self.c_timer, text)
         self._color(self.c_timer, color)
         return self.court_group

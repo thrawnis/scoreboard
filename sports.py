@@ -1235,6 +1235,17 @@ class Match:
             return "BREAK POINT"
         return None
 
+    def point(self):
+        """(team, "MATCH POINT" / "SET POINT" / "GAME POINT" / "BREAK POINT") for the board, or None. The
+        serving team first: in side-out scoring only it can win the next rally."""
+        g = self.game
+        order = (g.serving, 1 - g.serving) if g.serving in (0, 1) else (0, 1)
+        for t in order:
+            b = self.badge(t)
+            if b:
+                return (t, b)
+        return None
+
     def callsub(self):
         g = self.game
         if g.over:
@@ -1302,6 +1313,7 @@ class Match:
             "courts": g.positions() if g.courts else None,  # who stands on each team's R / L court
             "doubles": g.doubles,
             "status": g.status(),
+            "point": self.point(),
             "over": g.over,
             "winner": g.winner,
             "unit": g.unit,

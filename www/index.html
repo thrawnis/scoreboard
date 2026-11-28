@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Scoreboard">
 <meta name="theme-color" content="#101418">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Scoreboard</title>
 <style>
 :root {
@@ -50,6 +53,8 @@ main { padding: 12px; max-width: 760px; margin: 0 auto; }
 .row > * { flex: 1; }
 .banner { border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
+.banner.bad { background: var(--danger); color: #fff; margin: 8px 0 0; }
+.banner.bad .small { font-weight: 400; }
 
 /* score view */
 .callbox { text-align: center; padding: 10px 14px; }
@@ -154,6 +159,10 @@ ol.steps li { margin-bottom: 8px; }
 .swrow > span { min-width: 58px; font-weight: 700; }
 #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; max-width: 90vw; z-index: 50; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.show { opacity: 1; }
+#toast.act { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+#toast.act.show { pointer-events: auto; }
+#toast:not(.show) { pointer-events: none; }
+#toast button { background: var(--bg); color: var(--ink); padding: 8px 14px; font-weight: 700; flex: none; }
 @media (max-width: 380px) { .score { font-size: 60px; } .call { font-size: 38px; } .rally { font-size: 16px; } }
 </style>
 </head>
@@ -165,6 +174,9 @@ ol.steps li { margin-bottom: 8px; }
     <button data-view="history">History</button>
     <button data-view="settings">Settings</button>
   </nav>
+  <div id="offline" class="banner bad" hidden role="alert"><div><b>Not connected to the scoreboard.</b><br>
+    <span class="small">Is this phone still on the scoreboard's Wi-Fi? Phones often leave a network with no internet
+    and switch to mobile data: open Wi-Fi settings and pick it again. Scores you tap now won't count.</span></div></div>
 </header>
 
 <main>
@@ -269,7 +281,8 @@ ol.steps li { margin-bottom: 8px; }
       <h3 style="margin-top:0">Wi-Fi</h3>
       <p class="small muted" style="margin-top:0" id="net-info"></p>
       <div class="field"><label for="ssid">Join network (leave empty to always use the scoreboard's own Wi-Fi)</label><input type="text" id="ssid" autocapitalize="off" autocorrect="off"></div>
-      <div class="field"><label for="pw">Password</label><input type="password" id="pw"></div>
+      <div class="field"><label for="pw">Password</label><input type="password" id="pw" placeholder="Leave empty to keep the saved password"></div>
+      <div class="row field"><label for="wifi-open" style="flex:3">No password (open network)</label><input type="checkbox" id="wifi-open"></div>
       <div class="row"><button data-act="wifi">Save</button><button data-act="reboot">Restart board</button></div>
       <p class="small muted">Changes take effect after a restart. If the network can't be joined, the board starts its own Wi-Fi instead.</p>
     </div>
@@ -435,10 +448,26 @@ let lastCall = null;
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 
-function toast(msg) {
+// A short message at the bottom. With `action` ({label, run}) it has a button, e.g. Undo after a point.
+function toast(msg, action) {
   const t = $("#toast");
-  t.textContent = msg; t.classList.add("show");
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 2600);
+  t.textContent = msg;
+  t.classList.toggle("act", !!action);
+  if (action) {
+    const b = document.createElement("button");
+    b.textContent = action.label;
+    b.onclick = () => { t.classList.remove("show"); action.run(); };
+    t.append(b);
+  }
+  t.classList.add("show");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), action ? 4500 : 2600);
+}
+
+// After a point scored from this phone: what happened, with a one-tap undo for a mis-tap.
+function pointToast(st) {
+  const g = st && st.match && st.match.game;
+  if (!g || !g.undo) return;
+  toast(g.undo, {label: "Undo", run: () => act("/api/undo")});
 }
 
 function fmtDur(s) {
@@ -502,7 +531,13 @@ async function poll() {
   } catch (e) { setOnline(false); }
   setTimeout(poll, document.hidden ? 5000 : 1000);
 }
-function setOnline(ok) { $("#conn").className = "dot " + (ok ? "ok" : "bad"); }
+// The banner waits for two failures in a row, so one dropped request doesn't flash it up.
+let misses = 0;
+function setOnline(ok) {
+  $("#conn").className = "dot " + (ok ? "ok" : "bad");
+  misses = ok ? 0 : misses + 1;
+  $("#offline").hidden = misses < 2;
+}
 
 /* Team colours come from the board (a fixed LED-friendly palette, matching colors.py). */
 const COLOR_PALETTE = [["Red", "FF3000"], ["Orange", "FF7000"], ["Yellow", "FFD000"], ["Green", "30FF30"],
@@ -1105,8 +1140,8 @@ document.addEventListener("click", async e => {
   if (!b || b.disabled) return;
   const d = b.dataset;
   switch (d.act) {
-    case "rally": return act("/api/rally", {team: +d.team});
-    case "pts": return act("/api/rally", {team: +d.team, n: +d.n});
+    case "rally": return act("/api/rally", {team: +d.team}).then(pointToast);
+    case "pts": return act("/api/rally", {team: +d.team, n: +d.n}).then(pointToast);
     case "clock": return act("/api/clock", {action: d.a}, false);
     case "clockset": {
       const k = S.match.game.clock;
@@ -1146,7 +1181,8 @@ document.addEventListener("click", async e => {
       return;
     case "wifi":
       try {
-        const r = await api("POST", "/api/wifi", {ssid: $("#ssid").value, password: $("#pw").value});
+        const open = $("#wifi-open").checked;
+        const r = await api("POST", "/api/wifi", {ssid: $("#ssid").value, password: open ? "" : $("#pw").value, open});
         toast(r.saved ? "Saved. Restart the board to use it." : "Couldn't save (storage is read-only).");
       } catch (err) { toast(err.message); }
       return;

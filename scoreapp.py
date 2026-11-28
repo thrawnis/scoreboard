@@ -446,6 +446,7 @@ class App:
     def _event(self, e):
         m = self._need_match()
         was_over = m.game.over
+        was_serving = m.game.serving
         e["t"] = self.clock()
         err = m.act(e)
         if err:
@@ -462,6 +463,11 @@ class App:
                 text = {"game": "GAME", "unit": g.unit, "match": "MATCH"}[level]
             n = self.celebrate["n"] + 1 if self.celebrate else 1
             self.celebrate = {"n": n, "tm": g.scored, "level": level, "text": text}
+        elif e["k"] == "r" and not g.over and g.layout == "standard":
+            # Side-out scoring: the rally only moved the serve. Easy to miss on the board, so it says so.
+            n = self.celebrate["n"] + 1 if self.celebrate else 1
+            self.celebrate = {"n": n, "tm": g.serving, "level": "serve",
+                              "text": "SIDE OUT" if g.serving != was_serving else "2ND SERVER"}
         if m.game.switch_now and not m.over():  # no reminder once the match is decided
             self.alert = {"k": "switch", "until": e["t"] + 8}
         elif self.alert and self.alert["k"] == "switch" and e["k"] in ("r", "u", "adj"):
@@ -781,7 +787,14 @@ class App:
             elif path == "/api/wifi":
                 ssid = str(body.get("ssid", "")).strip()
                 if ssid:
-                    self._write(self._p("wifi.json"), {"ssid": ssid, "password": str(body.get("password", ""))})
+                    password = str(body.get("password") or "")
+                    if not password and not body.get("open"):
+                        # An empty box keeps the saved password of the same network (the page never shows
+                        # it, so saving again used to wipe it). {"open": true} is a network without one.
+                        saved = _read_json(self._p("wifi.json"), None) or {}
+                        if saved.get("ssid") == ssid:
+                            password = str(saved.get("password") or "")
+                    self._write(self._p("wifi.json"), {"ssid": ssid, "password": password})
                 else:
                     self._remove(self._p("wifi.json"))
                 return js, {"ok": True, "saved": self.writable}

@@ -151,16 +151,17 @@ class Screens(unittest.TestCase):
         on the board or with a pixel renderer (glyph cells have blank margins this can't see)."""
         import vectorio
 
-        def shapes(item, ox=0, oy=0):
+        def shapes(item, ox=0, oy=0, scale=1):
             if item.hidden:
                 return
             if isinstance(item, displayio.Group):
                 for child in item:
-                    yield from shapes(child, ox + item.x, oy + item.y)
+                    yield from shapes(child, ox + item.x * scale, oy + item.y * scale, scale * item.scale)
             elif isinstance(item, vectorio.Rectangle):
-                yield ox + item.x, oy + item.y, item.width, item.height
-            elif isinstance(item, displayio.TileGrid) and item.bitmap.width == 8:  # an icon
-                yield ox + item.x, oy + item.y, 8 * getattr(item, "scale", 1), 8
+                yield ox + item.x * scale, oy + item.y * scale, item.width * scale, item.height * scale
+            elif isinstance(item, displayio.TileGrid):  # icons, QR codes
+                yield (ox + item.x * scale, oy + item.y * scale, item.bitmap.width * scale,
+                       item.bitmap.height * scale)
 
         def check(where):
             for x, y, w, h in shapes(self.panel.stage):
@@ -170,6 +171,9 @@ class Screens(unittest.TestCase):
                 self.assertLessEqual(x + w, 63, where)
                 self.assertFalse(y <= 31 < y + h or y <= 32 < y + h, "%s: shape at y=%d h=%d" % (where, y, h))
 
+        for turn in ("wifi", "url"):
+            self.start_turn(turn)
+            check("start screen, " + turn + " QR code")
         self.start({"sport": "pickleball", "mode": "doubles"})
         check("court")
         self.api("/api/rally", {"team": 0})
@@ -232,6 +236,112 @@ class Screens(unittest.TestCase):
         self.run_for(0.5)
         self.assertEqual(panel.TEAM_COLORS[:2], [0xFF7000, 0xA060FF])
         self.assertIs(self.shown(), self.panel.court_group)
+
+    def board_image(self):
+        """The start screen's QR code tiles as the LEDs show them (64x64, the frame buffer's halves swapped
+        as wired), as rows of 0 (dark or unlit) / 1 (lit)."""
+        canvas = [[0] * 64 for _ in range(64)]
+        for item in self.panel.start_group:
+            if isinstance(item, displayio.TileGrid) and not item.hidden:
+                bm = item.bitmap
+                for y in range(bm.height):
+                    for x in range(bm.width):
+                        canvas[item.y + y][item.x + x] = 1 if bm[x, y] == 0 else 0  # value 0 = light
+        return canvas[32:] + canvas[:32]
+
+    def start_turn(self, what):
+        for _ in range(60):
+            self.run_for(0.5)
+            if self.panel.s_turn == what:
+                return
+        self.fail("the start screen never showed " + what)
+
+    def test_start_screen_takes_turns_with_qr_codes(self):
+        p = self.panel
+        self.start_turn("wifi")
+        self.assertEqual(p.s_qr_head.text, "JOIN WI-FI")
+        self.assertTrue(all(lbl.hidden for lbl in p.s_lines))
+        self.start_turn("url")
+        self.assertEqual(p.s_qr_head.text, "OPEN THE APP")
+        self.assertEqual(p.s_qr_foot.text, "192.168.4.1")
+        self.start_turn("text")
+        self.assertEqual([lbl.text for lbl in p.s_lines], ["Scoreboard", "p---------", "192.168.4.1"])
+        self.assertFalse(any(t.hidden is False for _, tiles in p.s_qr.values() for t in tiles))
+
+    def test_qr_codes_on_the_board_decode(self):
+        try:
+            import test_qr
+            from PIL import Image
+        except ImportError:
+            self.skipTest("needs Pillow")
+        if not test_qr.ZBAR:
+            self.skipTest("needs zbarimg")
+        for what, want in (("wifi", "WIFI:T:WPA;S:Scoreboard;P:pickleball;;"), ("url", "http://192.168.4.1/")):
+            self.start_turn(what)
+            img = self.board_image()
+            for y in (0, 63):
+                self.assertEqual(sum(img[y]), 0)  # nothing on the covered edge
+            self.assertEqual(sum(r[0] + r[63] for r in img), 0)
+            im = Image.new("L", (64 * 6, 64 * 6), 0)  # unlit LEDs all round, as on the board
+            for y, row in enumerate(img):
+                for x, v in enumerate(row):
+                    if v:
+                        im.paste(255, (x * 6, y * 6, x * 6 + 6, y * 6 + 6))
+            self.assertEqual(test_qr.decode_image(im), want, what)
+
+    def test_match_point_shows_on_the_board(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, players=(("AL",), ("CY",)))
+        for _ in range(10):  # 10-0, team A serving: one more wins the match
+            self.api("/api/rally", {"team": 0})
+        self.run_for(3)
+        self.assertEqual(self.panel.c_timer.text, "MP")
+        self.assertEqual(self.panel.c_timer.base_color, panel.TEAM_COLORS[0])
+
+    def test_game_point_in_a_longer_match(self):
+        self.start({"sport": "pickleball", "mode": "singles", "games": 3}, players=(("AL",), ("CY",)))
+        for _ in range(10):
+            self.api("/api/rally", {"team": 0})
+        self.run_for(3)
+        self.assertEqual(self.panel.c_timer.text, "GP")
+
+    def test_side_out_is_said_on_the_board(self):
+        self.start({"sport": "pickleball", "mode": "doubles"})  # starts 0-0-2: the next lost rally is a side out
+        self.api("/api/rally", {"team": 1})
+        self.run_for(0.5)
+        self.assertEqual(self.panel.c_timer.text, "SIDE OUT")
+        self.assertEqual(self.panel.c_timer.base_color, panel.TEAM_COLORS[1])  # the team now serving
+        self.run_for(2.5)
+        self.assertNotEqual(self.panel.c_timer.text, "SIDE OUT")  # back to the timer
+        self.api("/api/rally", {"team": 0})  # team B's first server loses the rally: server 2
+        self.run_for(0.5)
+        self.assertEqual(self.panel.c_timer.text, "SERVER 2")
+
+    def test_side_out_in_the_standard_layout_is_short(self):
+        self.start({"sport": "racquetball", "mode": "singles"}, players=(("AL",), ("CY",)))
+        self.api("/api/rally", {"team": 1})
+        self.run_for(0.5)
+        self.assertEqual(self.panel.timer.text, "S/OUT")
+
+    def test_a_finished_match_gives_way_to_the_start_screen(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, players=(("AL",), ("CY",)))
+        for _ in range(11):
+            self.api("/api/rally", {"team": 0})
+        self.run_for(60, step=5)
+        self.assertIs(self.shown(), self.panel.court_group)  # still the final score for a while
+        self.run_for(150, step=5)
+        self.assertIs(self.shown(), self.panel.start_group)  # then how to join
+        self.assertIsNotNone(self.app.match)  # the match itself is untouched
+        self.api("/api/undo", {})  # any change brings the board back
+        self.run_for(0.5)
+        self.assertIs(self.shown(), self.panel.court_group)
+
+    def test_station_mode_has_no_wifi_code(self):
+        net = {"mode": "station", "ssid": "Home", "ip": "192.168.1.40"}
+        for _ in range(50):
+            self.clock.t += 0.5
+            self.panel.update(self.app, net)
+        self.assertNotIn("wifi", self.panel.s_qr)  # the home network's password is never shown
+        self.assertEqual(self.panel.s_qr["url"][0], "http://192.168.1.40/")
 
     def test_start_up_message_uses_the_saved_brightness(self):
         p = panel.make_panel(displayio.FakeDisplay(), 40)  # as code.py does, before the app is loaded
