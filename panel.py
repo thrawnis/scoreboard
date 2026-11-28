@@ -328,6 +328,8 @@ class _Panel:
             self.glow_step = None
 
         m = app.match
+        if m is not None and self.start_group is not None:
+            self.free_start_screen()  # once it's off the display (the splash has replaced it)
         # Start-of-match splash: the sport's icon (double size) and name.
         if m is not None and m.d["id"] != self.splash_match:
             self.splash_match = m.d["id"]
@@ -482,6 +484,16 @@ class StackPanel(_Panel):
         for lbl, text in zip(self.s_lines, lines):
             self._text(lbl, text[:15])  # 15 characters fit inside the covered edge
         self._show(self.start_group)
+
+    def free_start_screen(self):
+        """Drop the start screen and its font (all 95 glyphs of 4x6) once a match is on: a few KB of RAM
+        that would otherwise stay taken all game. It is rebuilt the next time it's needed."""
+        if self.start_group is None or self._is_shown(self.start_group):
+            return
+        gone = [self.s_title] + self.s_lines
+        self._labels = [lbl for lbl in self._labels if not any(lbl is g for g in gone)]
+        self.start_group = self.s_title = self.s_lines = None
+        gc.collect()
 
     # ---------------------------------------------------------------- standard layout
 

@@ -100,7 +100,17 @@ there are plain-text endpoints:
 ## History
 
 The board keeps the last 20 finished or abandoned games (sets, in tennis and volleyball), each with its
-full change log, in `data/games/`. Older ones are deleted. The list is held in RAM, which is why it's short.
+full change log, in `data/games/` (`g<id>.json`), next to a short summary for the history list
+(`s<id>.json`). Older ones are deleted. Only the game numbers are kept in RAM: the summaries are read from
+flash one at a time when the history is asked for. (They used to be held in RAM, about 2.5 KB each.)
+
+## RAM
+
+The Pico 2 W has about 115 KB free while running, and it gets fragmented, so a single block of a few KB
+can be missing even with plenty free. So nothing big is built in one piece: every API reply is sent in
+pieces of about 512 bytes (`iter_json` in `scoreapp.py`, chunked HTTP), save files are written the same
+way, and a phone that already has the latest state gets a few bytes (`{"same": true}`) instead of the whole
+state every second. The start screen's font is unloaded during a match.
 
 ## Remembered players
 

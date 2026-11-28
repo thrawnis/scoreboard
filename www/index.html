@@ -455,7 +455,9 @@ async function api(method, path, body) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(Object.assign({now: nowSec()}, body || {}));
   }
-  const url = method === "GET" && path === "/api/state" ? path + "?now=" + nowSec().toFixed(0) : path;
+  // The state request says which version this phone has: when nothing changed the board answers in a few
+  // bytes ({"same": true}) instead of sending the whole state again (RAM on the board is tight).
+  const url = method === "GET" && path === "/api/state" ? path + "?now=" + nowSec().toFixed(0) + (S && !body ? "&v=" + S.v : "") : path;
   // Give up after a few seconds: without this a stalled board left every button disabled until
   // the phone itself gave up, which can take a minute or more.
   const ctl = new AbortController();
@@ -495,7 +497,8 @@ async function poll() {
   try {
     const st = await api("GET", "/api/state");
     setOnline(true);
-    if (!S || st.v !== S.v || st.alert?.until !== S.alert?.until) setState(st); else { offset = st.now - nowSec(); }
+    if (st.same || (S && st.v === S.v && st.alert?.until === S.alert?.until)) offset = st.now - nowSec();
+    else setState(st);
   } catch (e) { setOnline(false); }
   setTimeout(poll, document.hidden ? 5000 : 1000);
 }
@@ -1155,7 +1158,7 @@ document.addEventListener("click", async e => {
   }
 });
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) api("GET", "/api/state").then(st => { setOnline(true); setState(st); }).catch(() => setOnline(false)); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) api("GET", "/api/state", {full: true}).then(st => { setOnline(true); setState(st); }).catch(() => setOnline(false)); });
 if (window.__INIT) {  // test hook (devserver only): render without waiting for fetch()
   setState(window.__INIT);
   if (window.__HIST) { hist = window.__HIST; loadHistory = async () => { $("#hist-count").textContent = hist.length + " records"; renderHistory(); }; }

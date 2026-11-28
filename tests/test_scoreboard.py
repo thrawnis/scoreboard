@@ -202,6 +202,66 @@ class SwitchEnds(Board):
         self.assertEqual([t["name"] for t in self.app.match.d["teams"]], ["TEAM A", "TEAM B"])
 
 
+class SmallReplies(Board):
+    """RAM on the board is fragmented: replies and save files are made in pieces, never whole."""
+
+    def test_streamed_json_is_the_same_json(self):
+        obj = {"a": [1, 2.5, None, True, False, 'x"y\\z·'], "b": {"c": [], "d": {}},
+               "rows": [{"id": i, "teams": [{"name": "T%d" % i, "players": ["AL", "BO"]}]} for i in range(60)]}
+        pieces = list(scoreapp.iter_json(obj))
+        self.assertEqual(json.loads("".join(pieces)), obj)
+        self.assertGreater(len(pieces), 4)
+        self.assertTrue(all(len(p) < 2 * scoreapp.CHUNK for p in pieces))
+
+    def test_every_reply_comes_in_small_pieces(self):
+        for _ in range(4):  # a few finished games in the history
+            self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
+            for _ in range(11):
+                self.rally(0)
+        self.start()
+        self.rally(0)
+        for method, path in (("GET", "/api/state"), ("GET", "/api/history"), ("GET", "/api/info"), ("GET", "/api/roster")):
+            code, ctype, body = self.app.handle_stream(method, path, {}, "")
+            pieces = list(body)
+            self.assertEqual(code, 200)
+            self.assertLessEqual(max(len(p) for p in pieces), 2 * scoreapp.CHUNK, path)
+            json.loads("".join(pieces))
+
+    def test_unchanged_state_is_a_short_reply(self):
+        self.start()
+        v = json.loads(self.ok("GET", "/api/state"))["v"]
+        code, _, text = self.app.handle("GET", "/api/state", {"v": str(v)}, "")
+        self.assertEqual(json.loads(text), {"v": v, "now": json.loads(text)["now"], "same": True})
+        self.assertLess(len(text), 80)
+        self.rally(0)  # a change: the whole state again
+        code, _, text = self.app.handle("GET", "/api/state", {"v": str(v)}, "")
+        st = json.loads(text)
+        self.assertNotIn("same", st)
+        self.assertEqual(st["match"]["game"]["call"], "1-0-2")
+        code, _, text = self.app.handle("GET", "/api/state", {"v": "bogus"}, "")
+        self.assertIn("match", json.loads(text))  # a bad version just gets the whole state
+
+    def test_saved_game_is_sent_as_saved(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
+        for _ in range(11):
+            self.rally(0)
+        gid = self.app.ids[0]
+        code, _, body = self.app.handle_stream("GET", "/api/history/%d" % gid, {}, "")
+        pieces = list(body)
+        self.assertTrue(all(len(p) <= scoreapp.CHUNK for p in pieces))
+        with open(self.app._game_path(gid)) as f:
+            self.assertEqual("".join(pieces), f.read())
+        self.assertEqual(json.loads("".join(pieces))["score"], [11, 0])
+        self.assertEqual(self.call("GET", "/api/history/99999")[0], 404)
+
+    def test_save_files_round_trip(self):
+        self.start()
+        self.rally(0)
+        self.app.flush()
+        with open(os.path.join(self.dir, "current.json")) as f:
+            self.assertEqual(json.load(f), self.app.match.d)
+
+
 class Robustness(Board):
     def test_finished_match_state(self):
         self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
@@ -309,7 +369,7 @@ class Storage(Board):
         self.start()
         self.rally(0)
         self.ok("POST", "/api/end_match", {})  # saved to the history
-        used = [s["id"] for s in self.app.index]
+        used = list(self.app.ids)
         os.remove(os.path.join(self.dir, "meta.json"))
         again = App(self.dir)
         self.assertGreater(again.meta["next_id"], max(used))
@@ -323,15 +383,53 @@ class History(Board):
             self.ok("POST", "/api/end_match", {})  # saved to the history (as abandoned)
 
     def games_on_disk(self):
-        return sorted(os.listdir(os.path.join(self.dir, "games")))
+        return sorted(n for n in os.listdir(os.path.join(self.dir, "games")) if n.startswith("g"))
+
+    def summaries_on_disk(self):
+        return sorted(n for n in os.listdir(os.path.join(self.dir, "games")) if n.startswith("s"))
+
+    def history(self):
+        return json.loads(self.ok("GET", "/api/history"))
 
     def test_only_the_last_twenty_games_are_kept(self):
         self.play_games(25)
-        self.assertEqual(len(self.app.index), scoreapp.HISTORY_MAX)
+        self.assertEqual(len(self.app.ids), scoreapp.HISTORY_MAX)
         self.assertEqual(scoreapp.HISTORY_MAX, 20)
         self.assertEqual(len(self.games_on_disk()), 20)
-        ids = [s["id"] for s in self.app.index]
+        self.assertEqual(len(self.summaries_on_disk()), 20)
+        ids = [s["id"] for s in self.history()["games"]]
         self.assertEqual(ids, sorted(ids, reverse=True))  # newest first: the oldest five went
+        self.assertEqual(ids, self.app.ids)
+
+    def test_history_list_comes_from_the_summary_files(self):
+        self.play_games(3)
+        h = self.history()
+        self.assertEqual(h["max"], 20)
+        self.assertEqual([g["score"] for g in h["games"]], [[1, 0]] * 3)
+        self.assertEqual(h["games"][0]["teams"][0]["players"], ["AL", "BO"])
+        self.ok("DELETE", "/api/history/%d" % h["games"][1]["id"])
+        self.assertEqual(len(self.history()["games"]), 2)
+        self.assertEqual(len(self.summaries_on_disk()), 2)
+        self.assertEqual(len(self.games_on_disk()), 2)
+        self.assertEqual(json.loads(self.ok("GET", "/api/history")), self.history())  # valid JSON with 2 entries
+
+    def test_index_json_from_older_code_is_replaced_by_summary_files(self):
+        self.play_games(3)
+        for n in self.summaries_on_disk():  # as saved by the older code: no summary files...
+            os.remove(os.path.join(self.dir, "games", n))
+        with open(os.path.join(self.dir, "index.json"), "w") as f:  # ...but an index.json
+            f.write("[]")
+        again = App(self.dir)
+        self.assertEqual(len(again.ids), 3)
+        self.assertEqual(len(self.summaries_on_disk()), 3)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "index.json")))
+        code, _, text = again.handle("GET", "/api/history", {}, "")
+        self.assertEqual([g["score"] for g in json.loads(text)["games"]], [[1, 0]] * 3)
+
+    def test_the_board_holds_only_ids_in_ram(self):
+        self.play_games(5)
+        self.assertTrue(all(isinstance(i, int) for i in self.app.ids))
+        self.assertFalse(hasattr(self.app, "index"))
 
     def test_a_longer_history_is_trimmed_at_start_up(self):
         saved = scoreapp.HISTORY_MAX
@@ -342,8 +440,9 @@ class History(Board):
             scoreapp.HISTORY_MAX = saved
         self.assertEqual(len(self.games_on_disk()), 24)
         again = App(self.dir)
-        self.assertEqual(len(again.index), 20)
+        self.assertEqual(len(again.ids), 20)
         self.assertEqual(len(self.games_on_disk()), 20)
+        self.assertEqual(len(self.summaries_on_disk()), 20)
 
 
 class RemovedSports(Board):

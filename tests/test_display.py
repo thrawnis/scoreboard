@@ -233,6 +233,19 @@ class Screens(unittest.TestCase):
         self.assertEqual(panel.TEAM_COLORS[:2], [0xFF7000, 0xA060FF])
         self.assertIs(self.shown(), self.panel.court_group)
 
+    def test_start_screen_font_is_freed_during_a_match_and_rebuilt_after(self):
+        self.run_for(0.5)
+        p = self.panel
+        self.assertIsNotNone(p.start_group)
+        micro_labels = [p.s_title] + p.s_lines
+        self.start({"sport": "pickleball", "mode": "doubles"})
+        self.assertIsNone(p.start_group)
+        self.assertFalse(any(lbl is m for lbl in p._labels for m in micro_labels))
+        self.api("/api/end_match", {})
+        self.run_for(0.5)
+        self.assertIs(self.shown(), p.start_group)
+        self.assertEqual(p.s_lines[2].text, "192.168.4.1")
+
     def test_test_pattern_then_back(self):
         self.start({"sport": "pickleball", "mode": "doubles"})
         self.panel.test_fill(0xFFFFFF, 2)

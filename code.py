@@ -160,10 +160,24 @@ app = App("/data", clock=time.time, set_clock=set_clock, net_info=net_info, rebo
 if DEV_MODE:
     app.writable = False
 
+class _Pieces:
+    """A reply body for ChunkedResponse, which calls its body like a generator function (Adafruit's
+    examples pass one); iterating it works too."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def __call__(self):
+        return iter(self.body)
+
+    def __iter__(self):
+        return iter(self.body)
+
+
 try:
     wifi = start_network()
     import socketpool
-    from adafruit_httpserver import DELETE, GET, POST, Response, Server
+    from adafruit_httpserver import DELETE, GET, POST, ChunkedResponse, Server
 
     pool = socketpool.SocketPool(wifi.radio)
     server = Server(pool, "/www", debug=False)
@@ -171,9 +185,12 @@ try:
 
     @server.route("/api/....", [GET, POST, DELETE])
     def api(request):
-        code, ctype, body = app.handle(request.method, request.path, request.query_params, request.body.decode())
-        return Response(request, body, status=(code, "OK" if code == 200 else "Error"),
-                        content_type=ctype, headers={"Cache-Control": "no-store"})
+        # Sent in pieces of at most about 512 bytes: a reply built whole (the state, the history) needs one
+        # free block of several KB, which the Pico's fragmented RAM often doesn't have.
+        code, ctype, body = app.handle_stream(request.method, request.path, request.query_params,
+                                              request.body.decode())
+        return ChunkedResponse(request, _Pieces(body), status=(code, "OK" if code == 200 else "Error"),
+                               content_type=ctype, headers={"Cache-Control": "no-store"})
 
     server.start("0.0.0.0", 80)
 except Exception as err:  # keep the scoreboard usable over serial without Wi-Fi
@@ -242,8 +259,12 @@ def serial_command(line):
         bits = arg.split(None, 2)
         if len(bits) < 2:
             return "usage: api METHOD PATH [JSON]"
-        code, _, body = app.handle(bits[0].upper(), bits[1], {}, bits[2] if len(bits) > 2 else "")
-        return "%d %s" % (code, body)
+        code, _, body = app.handle_stream(bits[0].upper(), bits[1], {}, bits[2] if len(bits) > 2 else "")
+        sys.stdout.write("%d " % code)
+        for piece in body:  # in pieces, as the web server sends it: never the whole reply at once
+            sys.stdout.write(piece)
+        sys.stdout.write("\r\n")
+        return None
     if cmd == "snap":
         print("SNAP %d %d" % (WIDTH, HEIGHT))
         for y in range(HEIGHT):

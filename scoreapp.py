@@ -3,8 +3,10 @@
 #
 # Files under data_dir:
 #   current.json      match in progress (Match.d)
-#   index.json        summaries of saved games, newest first
 #   games/g<id>.json  full game record with its change history
+#   games/s<id>.json  that game's summary, for the history list (only the ids are kept in RAM; a summary
+#                     held in RAM took about 2.5 KB on the board). index.json, which held all of the
+#                     summaries, is replaced by these on the first start with this code.
 #   meta.json         id counter and board settings
 #   roster.json       remembered player names, most recently used first
 #   wifi.json         Wi-Fi network to join
@@ -16,7 +18,7 @@ import time
 import colors
 from sports import SPORTS, Match, clean_cfg, player_error, teams_error
 
-HISTORY_MAX = 20  # games kept in the history; the list is held in RAM, so keep it short
+HISTORY_MAX = 20  # games kept in the history (on flash; RAM holds only their ids)
 ROSTER_MAX = 30  # remembered player names
 SAVE_DELAY = 2  # seconds; coalesces bursts of taps into one flash write
 
@@ -29,13 +31,76 @@ def _exists(path):
         return False
 
 
+CHUNK = 512  # the largest piece of JSON text made at once (RAM is fragmented: big blocks may not exist)
+
+
+def _pieces(obj):
+    if isinstance(obj, dict):
+        yield "{"
+        first = True
+        for k, v in obj.items():
+            yield ("" if first else ",") + json.dumps(str(k)) + ":"
+            first = False
+            yield from _pieces(v)
+        yield "}"
+    elif isinstance(obj, (list, tuple)):
+        yield "["
+        for i, v in enumerate(obj):
+            if i:
+                yield ","
+            yield from _pieces(v)
+        yield "]"
+    else:
+        yield json.dumps(obj)
+
+
+def iter_json(obj, size=CHUNK):
+    """`obj` as JSON text, in pieces of about `size` characters: the same text as json.dumps(obj) without
+    ever holding all of it. On the Pico a reply or a save file of a few KB as one string can fail with
+    MemoryError although plenty of RAM is free, because no free block is that big."""
+    buf, n = [], 0
+    for piece in _pieces(obj):
+        buf.append(piece)
+        n += len(piece)
+        if n >= size:
+            yield "".join(buf)
+            buf, n = [], 0
+    if buf:
+        yield "".join(buf)
+
+
+class RawBody:
+    """A reply that is already JSON text, as an iterable of pieces (sent as they come)."""
+
+    def __init__(self, pieces):
+        self.pieces = pieces
+
+    def __iter__(self):
+        return iter(self.pieces)
+
+
+class FileBody(RawBody):
+    """A reply that is a file's contents (a saved game, already JSON), sent in pieces."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __iter__(self):
+        with open(self.path) as f:
+            while True:
+                piece = f.read(CHUNK)
+                if not piece:
+                    return
+                yield piece
+
+
 def _read_json(path, default=None):
     # _write_json removes the old file before renaming the new one into place (FAT can't rename over a
     # file). If the power went in between, only the .tmp copy is left, and it is complete: use it.
     for p in (path, path + ".tmp"):
         try:
             with open(p) as f:
-                return json.loads(f.read())
+                return json.load(f)  # parses from the file: no copy of all of its text in RAM
         except (OSError, ValueError):
             pass
     return default
@@ -44,7 +109,8 @@ def _read_json(path, default=None):
 def _write_json(path, obj):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        f.write(json.dumps(obj))
+        for piece in iter_json(obj):
+            f.write(piece)
     try:
         os.remove(path)
     except OSError:
@@ -83,11 +149,8 @@ class App:
             self.writable = False
 
         self.meta = _read_json(self._p("meta.json"), None) or {"next_id": 1, "brightness": 100}
-        self.index = _read_json(self._p("index.json"), None)
-        if self.index is None:
-            self.index = self._rebuild_index()
-        if self._trim_history():  # e.g. a board updated from when 100 games were kept
-            self._write(self._p("index.json"), self.index)
+        self.ids = self._load_history()  # saved games, newest first
+        self._trim_history()  # e.g. a board updated from when 100 games were kept
         self.match = None
         cur = _read_json(self._p("current.json"), None)
         if cur and (cur.get("cfg") or {}).get("sport", "pickleball") not in SPORTS:
@@ -102,7 +165,7 @@ class App:
             self.roster = self._seed_roster()
         # Never hand out an id that's already used, even if meta.json was lost: a new game would
         # otherwise overwrite an old one in the history.
-        used = [s["id"] for s in self.index] + ([self.match.d["id"], self.match.d["cur"]["id"]] if self.match else [])
+        used = list(self.ids) + ([self.match.d["id"], self.match.d["cur"]["id"]] if self.match else [])
         self.meta["next_id"] = max([self.meta.get("next_id", 1)] + [i + 1 for i in used])
         self._save_meta()
 
@@ -113,6 +176,9 @@ class App:
 
     def _game_path(self, gid):
         return self._p("games/g%05d.json" % gid)
+
+    def _summary_path(self, gid):
+        return self._p("games/s%05d.json" % gid)
 
     def _write(self, path, obj):
         try:
@@ -129,7 +195,11 @@ class App:
     def _seed_roster(self):
         """First start with this feature: begin with the names already used in the current match and history."""
         found = []
-        teams_lists = ([self.match.d["teams"]] if self.match else []) + [s.get("teams") or [] for s in self.index]
+        teams_lists = [self.match.d["teams"]] if self.match else []
+        for gid in self.ids:
+            s = _read_json(self._summary_path(gid), None)
+            if s:
+                teams_lists.append(s.get("teams") or [])
         for teams in teams_lists:
             for t in teams:
                 for p in t.get("players", []):
@@ -166,19 +236,29 @@ class App:
         self._save_meta()
         return gid
 
-    def _rebuild_index(self):
-        index = []
+    def _load_history(self):
+        """The saved games' ids, newest first, from the files in games/. A game without its summary file
+        (saved by older code, which kept every summary in index.json) gets one made from its record, so
+        index.json is no longer needed and is removed."""
         try:
             names = os.listdir(self._p("games"))
         except OSError:
-            return index
+            return []
+        games, summaries = set(), set()
         for name in names:
-            if name.startswith("g") and name.endswith(".json"):
-                rec = _read_json(self._p("games/" + name))
-                if rec:
-                    index.append(self._summary(rec))
-        index.sort(key=lambda s: s["id"], reverse=True)
-        return index  # _trim_history() drops what's beyond HISTORY_MAX, files included
+            if name.endswith(".json") and name[:1] in ("g", "s") and name[1:-5].isdigit():
+                (games if name[0] == "g" else summaries).add(int(name[1:-5]))
+        for gid in summaries - games:  # a summary whose game was deleted
+            self._remove(self._summary_path(gid))
+        for gid in sorted(games - summaries):
+            rec = _read_json(self._game_path(gid))
+            if rec:
+                self._write(self._summary_path(gid), self._summary(rec))
+            else:
+                games.discard(gid)
+        for old in ("index.json", "index.json.tmp"):
+            self._remove(self._p(old))
+        return sorted(games, reverse=True)  # _trim_history() drops what's beyond HISTORY_MAX, files included
 
     @staticmethod
     def _summary(rec):
@@ -221,28 +301,38 @@ class App:
             "events": cur["events"],
         }
         self._write(self._game_path(rec["id"]), rec)
+        self._write(self._summary_path(rec["id"]), self._summary(rec))
         if not self.synced:
             self.unsynced_ids.append(rec["id"])
-        self.index = [s for s in self.index if s["id"] != rec["id"]]
-        self.index.insert(0, self._summary(rec))
-        self.index.sort(key=lambda s: s["id"], reverse=True)
+        self.ids = sorted([i for i in self.ids if i != rec["id"]] + [rec["id"]], reverse=True)
         self._trim_history()
-        self._write(self._p("index.json"), self.index)
 
     def _trim_history(self):
-        """Keep only the newest HISTORY_MAX games, deleting the older files. Returns whether anything went
-        (the caller saves index.json)."""
-        if len(self.index) <= HISTORY_MAX:
-            return False
-        for old in self.index[HISTORY_MAX:]:
-            self._remove(self._game_path(old["id"]))
-        self.index = self.index[:HISTORY_MAX]
-        return True
+        """Keep only the newest HISTORY_MAX games, deleting the older files."""
+        for old in self.ids[HISTORY_MAX:]:
+            self._remove(self._game_path(old))
+            self._remove(self._summary_path(old))
+        self.ids = self.ids[:HISTORY_MAX]
 
     def _delete_record(self, gid):
         self._remove(self._game_path(gid))
-        self.index = [s for s in self.index if s["id"] != gid]
-        self._write(self._p("index.json"), self.index)
+        self._remove(self._summary_path(gid))
+        self.ids = [i for i in self.ids if i != gid]
+
+    def _history_body(self):
+        """GET /api/history, {"games": [summary, ...], "max": N}, sent from the summary files one piece at a
+        time: the list is never held in RAM."""
+        yield '{"max":%d,"games":[' % HISTORY_MAX
+        first = True
+        for gid in list(self.ids):
+            path = self._summary_path(gid)
+            if not _exists(path):
+                continue
+            if not first:
+                yield ","
+            first = False
+            yield from FileBody(path)
+        yield "]}"
 
     def _remove(self, path):
         try:
@@ -320,6 +410,7 @@ class App:
             self.version += 1
         if self.alert:
             self.alert["until"] += delta
+            self.version += 1  # phones that only fetch changes must see the alert's new end time
         self.synced = True
 
     def _shift_records(self, delta):
@@ -332,9 +423,7 @@ class App:
             for e in rec["events"]:
                 e["t"] += delta
             self._write(self._game_path(gid), rec)
-            self.index = [self._summary(rec) if s["id"] == gid else s for s in self.index]
-        if self.unsynced_ids:
-            self._write(self._p("index.json"), self.index)
+            self._write(self._summary_path(gid), self._summary(rec))
         self.unsynced_ids = []
 
     # ---------------------------------------------------------------- actions
@@ -524,19 +613,24 @@ class App:
     # ---------------------------------------------------------------- HTTP
 
     def handle(self, method, path, query, raw_body):
-        """Returns (status_code, content_type, body_text)."""
+        """Returns (status_code, content_type, body_text): for the serial console and the tests."""
+        code, ctype, body = self.handle_stream(method, path, query, raw_body)
+        return code, ctype, "".join(body)
+
+    def handle_stream(self, method, path, query, raw_body):
+        """Returns (status_code, content_type, body) where body is an iterable of text pieces: the web
+        server sends them one by one, so no reply is ever built whole."""
         try:
             body = json.loads(raw_body) if raw_body else {}
             if not isinstance(body, dict):
                 body = {}
         except ValueError:
-            return 400, "application/json", json.dumps({"error": "invalid JSON"})
+            return 400, "application/json", iter_json({"error": "invalid JSON"})
         now = body.get("now") or (query or {}).get("now")
         if now:
             self.sync_time(now)
         try:
-            ctype, payload = self._route(method, path.rstrip("/"), body)
-            return 200, ctype, payload
+            ctype, payload = self._route(method, path.rstrip("/"), body, query or {})
         except ApiError as err:
             return self._error(err.code, err.message)
         except (TypeError, ValueError, KeyError, IndexError, AttributeError) as err:
@@ -547,6 +641,11 @@ class App:
             raise  # code.py frees memory, and restarts the board if that doesn't help
         except Exception as err:  # anything else is a bug: say so instead of answering nothing
             return self._error(500, "scoreboard error (%s: %s)" % (type(err).__name__, err))
+        if isinstance(payload, str):
+            return 200, ctype, (payload,)
+        if isinstance(payload, RawBody):
+            return 200, ctype, payload
+        return 200, ctype, iter_json(payload)
 
     def _error(self, code, message):
         """An error reply, with the current state when it can be built: a bug in state() itself must not
@@ -558,9 +657,9 @@ class App:
             raise
         except Exception:
             pass
-        return code, "application/json", json.dumps(out)
+        return code, "application/json", iter_json(out)
 
-    def _route(self, method, path, body):
+    def _route(self, method, path, body, query):
         js = "application/json"
         if path.startswith("/api/w/") and (method == "POST" or path in ("/api/w/point", "/api/w/loss")):
             # Minimal endpoints for Apple Watch / Siri Shortcuts: plain-text reply.
@@ -597,7 +696,15 @@ class App:
             return "text/plain", self.watch_text()
 
         if method == "GET" and path == "/api/state":
-            return js, json.dumps(self.state())
+            # Phones ask every second. When nothing changed since the version they have, a few bytes say
+            # so instead of the whole state (it was 2-3 KB a second per phone).
+            try:
+                have = int(query.get("v") or 0)
+            except (TypeError, ValueError):
+                have = 0
+            if have and have == self.version:
+                return js, {"v": self.version, "now": self.clock(), "same": True}
+            return js, self.state()
 
         if method == "POST":
             if "v" in body and body["v"] != self.version:
@@ -677,7 +784,7 @@ class App:
                     self._write(self._p("wifi.json"), {"ssid": ssid, "password": str(body.get("password", ""))})
                 else:
                     self._remove(self._p("wifi.json"))
-                return js, json.dumps({"ok": True, "saved": self.writable})
+                return js, {"ok": True, "saved": self.writable}
             elif path == "/api/roster":
                 # {"add": "NAME"} and/or {"remove": "NAME"} on the remembered player names
                 if "add" in body:
@@ -687,37 +794,35 @@ class App:
                     self._remember([body["add"]])
                 if "remove" in body:
                     self._forget(body["remove"])
-                return js, json.dumps({"names": self.roster})
+                return js, {"names": self.roster}
             elif path == "/api/reboot":
                 self.flush()
                 if self.reboot:
                     self.reboot()
-                return js, json.dumps({"ok": True})
+                return js, {"ok": True}
             else:
                 raise ApiError(404, "not found")
-            return js, json.dumps(self.state())
+            return js, self.state()
 
         if method == "GET" and path == "/api/roster":
-            return js, json.dumps({"names": self.roster})
+            return js, {"names": self.roster}
         if method == "GET" and path == "/api/history":
-            return js, json.dumps({"games": self.index, "max": HISTORY_MAX})
+            return js, RawBody(self._history_body())
         if path.startswith("/api/history/"):
             try:
                 gid = int(path[13:])
             except ValueError:
                 raise ApiError(404, "not found")
             if method == "GET":
-                try:
-                    with open(self._game_path(gid)) as f:
-                        return js, f.read()
-                except OSError:
+                if not _exists(self._game_path(gid)):
                     raise ApiError(404, "game not found")
+                return js, FileBody(self._game_path(gid))  # sent in pieces, as saved
             if method == "DELETE":
                 self._delete_record(gid)
-                return js, json.dumps({"ok": True})
+                return js, {"ok": True}
         if method == "GET" and path == "/api/info":
             wifi = _read_json(self._p("wifi.json"), None) or {}
             info = {"storage": self.writable, "synced": self.synced, "wifi_ssid": wifi.get("ssid", "")}
             info.update(self.net_info())
-            return js, json.dumps(info)
+            return js, info
         raise ApiError(404, "not found")
