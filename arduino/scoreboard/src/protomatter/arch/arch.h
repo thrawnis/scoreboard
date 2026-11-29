@@ -169,7 +169,17 @@ _PM_CUSTOM_BLAST             If defined, instructs core code to not compile
 
 #include <Arduino.h> // Pull in all that stuff.
 
+#if defined(ARDUINO_ARCH_RP2040)
+#include <hardware/timer.h>
+static inline __attribute__((always_inline)) void _PM_ram_delay_us(uint32_t us) {
+  uint32_t t0 = timer_hw->timerawl;
+  while (timer_hw->timerawl - t0 < us) {
+  }
+}
+#define _PM_delayMicroseconds(us) _PM_ram_delay_us(us)
+#else
 #define _PM_delayMicroseconds(us) delayMicroseconds(us)
+#endif
 #define _PM_pinOutput(pin) pinMode(pin, OUTPUT)
 #define _PM_pinInput(pin) pinMode(pin, INPUT)
 #define _PM_pinHigh(pin) digitalWrite(pin, HIGH)

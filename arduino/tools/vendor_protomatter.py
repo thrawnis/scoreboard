@@ -39,7 +39,17 @@ def main():
     attr = ('#if (defined(ARDUINO_ARCH_RP2040) || defined(PICO_RP2350)) && !defined(IRAM_ATTR)\n'
             '#define IRAM_ATTR __attribute__((section(".time_critical.protomatter")))  // in RAM\n'
             '#endif\n')
-    patch(os.path.join(DEST, "arch", "arch.h"), [("#if !defined(IRAM_ATTR)", attr + "#if !defined(IRAM_ATTR)")])
+    patch(os.path.join(DEST, "arch", "arch.h"), [
+        ("#if !defined(IRAM_ATTR)", attr + "#if !defined(IRAM_ATTR)"),
+        # The row handler's delays: delayMicroseconds() is in flash. A busy wait on the hardware timer,
+        # inlined, stays in RAM with the handler (the panels' core must not touch flash: see the sketch).
+        ("#define _PM_delayMicroseconds(us) delayMicroseconds(us)",
+         "#if defined(ARDUINO_ARCH_RP2040)\n#include <hardware/timer.h>\n"
+         "static inline __attribute__((always_inline)) void _PM_ram_delay_us(uint32_t us) {\n"
+         "  uint32_t t0 = timer_hw->timerawl;\n  while (timer_hw->timerawl - t0 < us) {\n  }\n}\n"
+         "#define _PM_delayMicroseconds(us) _PM_ram_delay_us(us)\n#else\n"
+         "#define _PM_delayMicroseconds(us) delayMicroseconds(us)\n#endif"),
+    ])
     s = open(os.path.join(DEST, "arch", "arch.h")).read()
     open(os.path.join(DEST, "arch", "arch.h"), "w").write(note + attr + s)  # before the per-chip headers
     patch(os.path.join(DEST, "arch", "rp2040.h"), [

@@ -12,6 +12,7 @@
 #include <LittleFS.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <pico/multicore.h>
 
 #include "app.h"
 #include "clicker.h"
@@ -47,18 +48,26 @@ static double wallNow() { return wallBase + monotonic(); }
 static void setWall(double t) { wallBase = t - monotonic(); }
 
 // ---------------------------------------------------------------- panels (core 1)
+//
+// Core 1 only refreshes the panels, from an interrupt whose code is in RAM (src/protomatter). It is
+// started with the SDK's multicore_launch_core1(), not Arduino's setup1()/loop1(): with those, every
+// flash write (saving a game) stops core 1, interrupts and all, and the refresh stopped mid-row: a flash
+// on the panels after each point. Launched this way the Arduino core doesn't stop it, and it never
+// touches flash: after starting the panels it waits in RAM.
 
-void setup1() {
-  while (!configReady) delay(1);
-  // Started from this core, the panels' refresh interrupt runs here, where Wi-Fi and Bluetooth (core 0)
-  // can't hold it up: that was the flicker. Two panels chained, the second upside down (tile -2).
+// noinline: inlined into core1Main() (in flash) it would wait in flash, and a save then stalled both
+// cores until the watchdog restarted the board.
+static void __attribute__((noinline)) __not_in_flash_func(core1Idle)() {
+  while (true) __wfi();  // the refresh interrupt wakes it; nothing else to do
+}
+
+static void core1Main() {
+  // Started from this core, the refresh interrupt runs here, where Wi-Fi and Bluetooth (core 0) can't
+  // hold it up. Two panels chained, the second upside down (tile -2).
   matrix = new Adafruit_Protomatter(64, 5, 1, RGB_PINS, 4, ADDR_PINS, 13, 14, 15, true, serpentine ? -2 : 2);
   panelStatus = (int)matrix->begin();
   panelsReady = true;
-}
-
-void loop1() {
-  delay(1000);  // nothing else on this core: it only takes the panels' refresh interrupt
+  core1Idle();
 }
 
 static uint16_t shown[64 * 64];
@@ -198,10 +207,12 @@ static void command(String line) {
     static const char *REASONS[] = {"unknown", "power on", "reset pin", "software", "watchdog", "debugger",
                                     "glitch", "brownout"};
     int why = (int)rp2040.getResetReason();
-    Serial.printf("%s\nnet %s %s %s  storage=%s  clicker=%s  free RAM %d  up %lus  last restart: %s\n",
+    Serial.printf("%s\nnet %s %s %s  storage=%s  clicker=%s  free RAM %d  up %lus  last restart: %s  "
+                  "panel frames %lu\n",
                   theApp->watchText().c_str(), net.mode.c_str(), net.ip.c_str(), net.host.c_str(),
                   theApp->writable ? "ok" : "read-only", clicker.connected() ? "connected" : "not connected",
-                  rp2040.getFreeHeap(), millis() / 1000, why >= 0 && why < 8 ? REASONS[why] : "?");
+                  rp2040.getFreeHeap(), millis() / 1000, why >= 0 && why < 8 ? REASONS[why] : "?",
+                  panelsReady ? (unsigned long)matrix->getFrameCount() : 0UL);
   } else if (cmd == "a" || cmd == "b" || cmd == "point" || cmd == "loss" || cmd == "u") {
     apiPrint("POST", cmd == "u" ? "/api/w/undo" : ("/api/w/" + std::string(cmd.c_str())), "");
   } else if (cmd == "api") {
@@ -279,6 +290,7 @@ void setup() {
   serpentine = meta["serpentine"].isNull() ? true : meta["serpentine"].as<bool>();
   display.pct = meta["brightness"].is<int>() ? std::max(5, std::min(100, meta["brightness"].as<int>())) : 100;
   configReady = true;
+  multicore_launch_core1(core1Main);
   while (!panelsReady) delay(1);
   canvas.clear();
   display.message(canvas, "STARTING", "", "", "WI-FI...", 0xFFFFFF, 0xFFFFFF);
