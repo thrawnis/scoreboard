@@ -60,6 +60,12 @@ def main():
         ("inline uint32_t _PM_timerGetCount(Protomatter_core *core) {",
          "IRAM_ATTR inline uint32_t _PM_timerGetCount(Protomatter_core *core) {"),
         ("uint32_t _PM_timerStop(Protomatter_core *core) {", "IRAM_ATTR uint32_t _PM_timerStop(Protomatter_core *core) {"),
+        # A slower data clock to the panels (at 150 MHz: was 3 + 1 NOPs). The signal is marginal on this
+        # wiring: at 200 MHz the panels showed static, and at 150 MHz they still did now and then.
+        ("#elif (F_CPU >= 125000000)\n#define _PM_clockHoldLow asm(\"nop; nop; nop;\");\n"
+         "#define _PM_clockHoldHigh asm(\"nop;\");",
+         "#elif (F_CPU >= 125000000)\n#define _PM_clockHoldLow asm(\"nop; nop; nop; nop; nop; nop;\");\n"
+         "#define _PM_clockHoldHigh asm(\"nop; nop; nop; nop; nop;\");"),
     ])
     print("vendored", SRC, "->", os.path.normpath(DEST))
 

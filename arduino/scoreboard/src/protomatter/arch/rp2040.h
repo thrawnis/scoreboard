@@ -249,8 +249,8 @@ IRAM_ATTR uint32_t _PM_timerStop(Protomatter_core *core) {
 #define _PM_clockHoldLow asm("nop; nop; nop;");
 #define _PM_clockHoldHigh asm("nop;");
 #elif (F_CPU >= 125000000)
-#define _PM_clockHoldLow asm("nop; nop; nop;");
-#define _PM_clockHoldHigh asm("nop;");
+#define _PM_clockHoldLow asm("nop; nop; nop; nop; nop; nop;");
+#define _PM_clockHoldHigh asm("nop; nop; nop; nop; nop;");
 #elif (F_CPU >= 100000000)
 #define _PM_clockHoldLow asm("nop;");
 #endif // No NOPs needed at lower speeds
