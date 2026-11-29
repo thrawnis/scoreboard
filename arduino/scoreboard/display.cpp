@@ -182,7 +182,9 @@ std::string Display::centerText(JsonObjectConst v, double now, int second, bool 
   // instead of the timer; right after a side-out (or the second server's turn) that is said instead.
   if (v["over"].as<bool>()) {
     color = 0xFFFFFF;
-    return v["match_over"].as<bool>() ? "MATCH" : jstr(v["unit"]);
+    // the match is over: MATCH / OVER, two seconds each (a clicker press then starts a rematch)
+    if (v["match_over"].as<bool>()) return (long)(mono / 2) % 2 ? "OVER" : "MATCH";
+    return jstr(v["unit"]);
   }
   if (!noticeText.empty() && mono < noticeUntil) {
     color = team[noticeTeam];

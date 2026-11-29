@@ -97,6 +97,9 @@ class App {
   bool clickerOn = false;
   string clickerName;
   string clickerAction(const char *pattern);  // what "single", "double" or "long" does (Settings)
+  // A clicker press (other than undo) once a game is over: the next game, or once the match is over, a new
+  // match with the same sport, settings and players (changing them is in the web app). True if it did.
+  bool clickerContinue();
   // Open the app by itself when a phone joins the board's own Wi-Fi (a captive portal): on unless turned off
   bool captive() { return meta["captive"].isNull() ? true : meta["captive"].as<bool>(); }
 

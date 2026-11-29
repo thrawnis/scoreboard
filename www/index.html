@@ -28,45 +28,45 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
-body { font: 16px/1.35 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; padding-bottom: env(safe-area-inset-bottom); }
+body { font: 15px/1.3 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; padding-bottom: env(safe-area-inset-bottom); }
 button, input, select { font: inherit; color: inherit; }
-button { border: 0; border-radius: 12px; background: var(--btn); color: var(--btn-ink); padding: 12px 14px; cursor: pointer; }
+button { border: 0; border-radius: 12px; background: var(--btn); color: var(--btn-ink); padding: 10px 12px; cursor: pointer; }
 button:disabled { opacity: .45; }
 button.primary { background: var(--ink); color: var(--bg); font-weight: 600; }
 button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
 .num { font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }
 
-header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; border-bottom: 1px solid var(--line); }
+header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: calc(env(safe-area-inset-top) + 6px) 10px 6px; border-bottom: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 8px; }
 .bar h1 { font-size: 17px; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ok { background: var(--serve); } .dot.bad { background: var(--danger); }
-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
-nav button { padding: 8px; font-size: 15px; }
+nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+nav button { padding: 6px; font-size: 14px; }
 nav button.on { background: var(--ink); color: var(--bg); }
-main { padding: 12px; max-width: 760px; margin: 0 auto; }
-.card { background: var(--card); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+main { padding: 10px; max-width: 760px; margin: 0 auto; }
+.card { background: var(--card); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row > * { flex: 1; }
-.banner { border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
+.banner { border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
 .banner.bad { background: var(--danger); color: #fff; margin: 8px 0 0; }
 .banner.bad .small { font-weight: 400; }
 
 /* score view */
-.callbox { text-align: center; padding: 10px 14px; }
-.call { font-size: 44px; font-weight: 800; letter-spacing: 1px; }
+.callbox { text-align: center; padding: 8px 12px; }
+.call { font-size: 38px; font-weight: 800; letter-spacing: 1px; }
 .callsub { color: var(--muted); }
 .extra { font-weight: 700; margin-top: 4px; }
-.timers { display: flex; justify-content: center; gap: 22px; margin-top: 6px; }
+.timers { display: flex; justify-content: center; gap: 22px; margin-top: 4px; }
 .timers div { text-align: center; }
 .timers .lbl { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-.timers .t { font-size: 22px; font-weight: 700; }
-.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.team { border-radius: 16px; padding: 12px 10px; background: var(--card); border: 3px solid transparent; display: flex; flex-direction: column; gap: 8px; }
+.timers .t { font-size: 19px; font-weight: 700; }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.team { border-radius: 14px; padding: 10px 8px; background: var(--card); border: 3px solid transparent; display: flex; flex-direction: column; gap: 6px; }
 .team.t0 { --c: var(--a); --soft: var(--a-soft); --on: var(--on0); }
 .team.t1 { --c: var(--b); --soft: var(--b-soft); --on: var(--on1); }
 .team.serving { border-color: var(--c); }
@@ -75,11 +75,11 @@ main { padding: 12px; max-width: 760px; margin: 0 auto; }
 .pips { display: flex; gap: 4px; }
 .pip { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); }
 .pip.won { background: var(--c); }
-.score { font-size: 72px; font-weight: 800; line-height: 1; text-align: center; }
+.score { font-size: 64px; font-weight: 800; line-height: 1; text-align: center; }
 .sub { text-align: center; font-weight: 700; color: var(--muted); }
 .badge { align-self: center; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); }
 .court { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--c); border-radius: 8px; overflow: hidden; background: var(--soft); }
-.court > div { min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.court > div { min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .court > div + div { border-left: 2px solid var(--c); }
 .court .side { font-size: 11px; color: var(--muted); }
 .chips { display: flex; justify-content: center; gap: 8px; min-height: 36px; align-items: center; background: var(--soft); border-radius: 8px; padding: 6px; }
@@ -87,19 +87,20 @@ main { padding: 12px; max-width: 760px; margin: 0 auto; }
 .chip.server { background: var(--serve); color: var(--serve-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--serve) 35%, transparent); }
 .chip.server small { font-size: 12px; margin-left: 3px; }
 .serve-tag { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: var(--serve); color: var(--serve-ink); }
-.rally { background: var(--c); color: var(--on, #fff); font-weight: 700; min-height: 92px; font-size: 18px; display: flex; flex-direction: column; justify-content: center; }
+.rally { background: var(--c); color: var(--on, #fff); font-weight: 700; min-height: 78px; font-size: 17px; display: flex; flex-direction: column; justify-content: center; }
 .rally small { font-weight: 500; opacity: .9; font-size: 14px; margin-top: 2px; }
 .rally:active { filter: brightness(1.15); transform: scale(.98); }
-.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .actions .undo { grid-column: 1 / -1; text-align: left; }
 .actions .undo small { display: block; color: var(--muted); font-size: 13px; }
 .setup h3, .over h3 { margin: 0 0 8px; font-size: 16px; }
+.card > h3 { font-size: 16px; }
 .seg { display: flex; background: var(--btn); border-radius: 12px; padding: 3px; gap: 3px; flex-wrap: wrap; }
-.seg button { flex: 1; background: transparent; padding: 9px 6px; border-radius: 9px; }
+.seg button { flex: 1; background: transparent; padding: 7px 6px; border-radius: 9px; }
 .seg button.on { background: var(--card); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
-.field { margin-bottom: 12px; }
+.field { margin-bottom: 10px; }
 .field > label, .lbl2 { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-input[type=text], input[type=number], input[type=password], select { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
+input[type=text], input[type=number], input[type=password], select { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
 input[type=range] { width: 100%; }
 input[type=checkbox] { flex: none !important; width: 24px; height: 24px; }
 input.masked { -webkit-text-security: disc; text-security: disc; }  /* a password without type="password" */
@@ -118,10 +119,10 @@ dialog { border: 0; border-radius: 18px; padding: 0; width: min(560px, calc(100v
 dialog::backdrop { background: rgba(0,0,0,.5); }
 /* While a dialog is open the page behind it doesn't scroll, so a swipe moves the dialog, not the page. */
 html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; }
-.dlg-head { display: flex; align-items: center; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.dlg-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 1; }
 .dlg-head h2 { flex: 1; margin: 0; font-size: 18px; }
-.dlg-body { padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
-.teamform { border-left: 4px solid var(--c); padding-left: 10px; margin-bottom: 14px; }
+.dlg-body { padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+.teamform { border-left: 4px solid var(--c); padding-left: 10px; margin-bottom: 10px; }
 .teamform.t0 { --c: var(--a); } .teamform.t1 { --c: var(--b); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
@@ -139,13 +140,13 @@ table.log tr.u td:nth-child(2) { color: var(--warn); }
 code { background: var(--btn); padding: 2px 6px; border-radius: 6px; font-size: 13px; word-break: break-all; }
 ol.steps li { margin-bottom: 8px; }
 .pts { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 6px; }
-.pts button { background: var(--c); color: #fff; font-weight: 800; font-size: 20px; min-height: 64px; }
+.pts button { background: var(--c); color: #fff; font-weight: 800; font-size: 20px; min-height: 56px; }
 .pts button:active { filter: brightness(1.15); transform: scale(.97); }
 .clockcard { text-align: center; }
-.clock { font-size: 56px; font-weight: 800; line-height: 1.1; }
+.clock { font-size: 48px; font-weight: 800; line-height: 1.1; }
 .clock.stopped { color: var(--warn); } .clock.low { color: var(--danger); }
 .clockbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.clockbtns .go { grid-column: 1 / -1; min-height: 60px; font-size: 20px; font-weight: 800; }
+.clockbtns .go { grid-column: 1 / -1; min-height: 52px; font-size: 20px; font-weight: 800; }
 .c0 { --c: var(--a); --on: var(--on0); } .c1 { --c: var(--b); --on: var(--on1); }
 /* remembered player names in the new-match form */
 .rosterwrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
@@ -160,6 +161,12 @@ ol.steps li { margin-bottom: 8px; }
 .swrow > span { min-width: 58px; font-weight: 700; }
 #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; max-width: 90vw; z-index: 50; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.show { opacity: 1; }
+/* "i": a tap shows the longer explanation (data-i names the element) */
+button.i { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 0;
+  padding: 0; margin-left: 5px; border-radius: 50%; flex: none !important; vertical-align: middle;
+  font: italic 700 12px/1 Georgia, serif; background: var(--btn); color: var(--muted); }
+button.i.on { background: var(--ink); color: var(--bg); }
+.more { font-size: 13px; color: var(--muted); margin: 4px 0 8px; font-weight: 400; }
 #toast.act { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
 #toast.act.show { pointer-events: auto; }
 #toast:not(.show) { pointer-events: none; }
@@ -175,8 +182,8 @@ ol.steps li { margin-bottom: 8px; }
     <button data-view="history">History</button>
     <button data-view="settings">Settings</button>
   </nav>
-  <div id="offline" class="banner bad" hidden role="alert"><div><b>Not connected to the scoreboard.</b><br>
-    <span class="small">Is this phone still on the scoreboard's Wi-Fi? Phones often leave a network with no internet
+  <div id="offline" class="banner bad" hidden role="alert"><div><b>Not connected to the scoreboard</b><button type="button" class="i" data-i="i-off" aria-label="More info">i</button>
+    <span class="small more" id="i-off" hidden style="color:inherit;display:block">Is this phone still on the scoreboard's Wi-Fi? Phones often leave a network with no internet
     and switch to mobile data: open Wi-Fi settings and pick it again. Scores you tap now won't count.</span></div></div>
 </header>
 
@@ -186,8 +193,7 @@ ol.steps li { margin-bottom: 8px; }
   <!-- SCORE -->
   <section id="view-score">
     <div id="nomatch" class="card" hidden style="text-align:center;padding:28px 14px">
-      <h2 style="margin-top:0">No match in progress</h2>
-      <p class="muted">Pick a sport, set up teams and players, and start.</p>
+      <h2 style="margin:0 0 12px">No match in progress</h2>
       <button class="primary" data-act="newmatch" style="width:100%">New match</button>
     </div>
 
@@ -250,31 +256,29 @@ ol.steps li { margin-bottom: 8px; }
     <div class="card">
       <div class="field"><label for="bright">Board brightness <span id="bright-v" class="num"></span></label>
         <input type="range" id="bright" min="5" max="100" step="5"></div>
-      <div class="field" id="colors-row"><span class="lbl2">Team colours (shown on the board and here)</span>
+      <div class="field" id="colors-row"><span class="lbl2">Team colours</span>
         <div id="color-rows"></div>
-        <button type="button" id="colors-reset" class="small" style="margin-top:6px">Reset to red and blue</button></div>
-      <div class="field" id="court-row"><span class="lbl2">Court view on the board (pickleball, badminton): which side each team's right-hand court is drawn on</span>
-        <div class="seg" id="court"><button data-v="over">From above</button><button data-v="mirror">From above, mirrored</button><button data-v="same">Right court always on right</button></div></div>
-      <div class="field"><span class="lbl2">Remote button: the big button scores a point for this team, the small button a point for the other</span>
+        <button type="button" id="colors-reset" class="small" style="margin-top:4px;padding:7px 10px">Reset to red and blue</button></div>
+      <div class="field" id="court-row"><span class="lbl2">Court view on the board<button type="button" class="i" data-i="i-court" aria-label="More info">i</button></span><div class="more" id="i-court" hidden>Pickleball and badminton: which side each team's right-hand court is drawn on.</div>
+        <div class="seg" id="court"><button data-v="over">Above</button><button data-v="mirror">Mirrored</button><button data-v="same">Right on right</button></div></div>
+      <div class="field"><span class="lbl2">Remote's team<button type="button" class="i" data-i="i-remote" aria-label="More info">i</button></span><div class="more" id="i-remote" hidden>"Point" (the remote's big button, or the clicker's "point") scores for this team; "point for the other team" (the small button) for the other.</div>
         <div class="seg" id="remote-team"><button data-v="0">Team A</button><button data-v="1">Team B</button></div></div>
-      <div class="field" id="clicker-row" hidden><span class="lbl2">Bluetooth clicker: <b id="clicker-state"></b></span>
-        <div class="grid2" id="clicker-map"></div>
-        <p class="small muted" style="margin:4px 0 0">Switch the clicker on near the board and it pairs by itself. Two presses
-          in a row are a double press; holding a button for about a second is a long press.</p></div>
-      <div class="row" id="flip-row" style="margin-bottom:12px"><label for="flip" style="flex:3">Bottom panel mounted upside-down (try this if the lower half looks flipped)</label>
+      <div class="field" id="clicker-row" hidden><span class="lbl2">Bluetooth clicker: <b id="clicker-state"></b><button type="button" class="i" data-i="i-clicker" aria-label="More info">i</button></span><div class="more" id="i-clicker" hidden>Switch the clicker on near the board and it pairs by itself. Two presses in a row are a double press; holding a button for about a second is a long press. Once a game or match is over, the next press (other than undo) starts the next game, or a rematch with the same players.</div>
+        <div class="grid2" id="clicker-map"></div></div>
+      <div class="row" id="flip-row" style="margin-bottom:12px"><label for="flip" style="flex:3">Bottom panel upside-down<button type="button" class="i" data-i="i-flip" aria-label="More info">i</button><span class="more" style="display:block" id="i-flip" hidden>Try this if the lower half of the board looks flipped.</span></label>
         <input type="checkbox" id="flip"></div>
-      <div class="row" style="margin-bottom:12px"><label for="anims" style="flex:3">Scoring animations on the board (a short glow for each point, a bigger one for a game, set or match)</label>
+      <div class="row" style="margin-bottom:12px"><label for="anims" style="flex:3">Scoring animations<button type="button" class="i" data-i="i-anims" aria-label="More info">i</button><span class="more" style="display:block" id="i-anims" hidden>A short glow for each point, a bigger one for a game, set or match.</span></label>
         <input type="checkbox" id="anims"></div>
-      <div class="row" id="captive-row" style="margin-bottom:12px" hidden><label for="captive" style="flex:3">When a
-        phone joins the board's own Wi-Fi, show it a page with the scoreboard's address</label>
+      <div class="row" id="captive-row" style="margin-bottom:12px" hidden><label for="captive" style="flex:3">Welcome page on joining<button type="button" class="i" data-i="i-captive" aria-label="More info">i</button><span class="more" style="display:block" id="i-captive" hidden>When a phone joins the board's own Wi-Fi, it shows a page with the scoreboard's address.</span></label>
         <input type="checkbox" id="captive"></div>
-      <div class="row"><label for="speak" style="flex:3">Announce the score on this phone</label>
+      <div class="row"><label for="speak" style="flex:3">Announce the score (this phone)</label>
         <input type="checkbox" id="speak"></div>
     </div>
 
     <div class="card">
-      <h3 style="margin-top:0">Apple Watch &amp; Siri</h3>
-      <p class="small muted" style="margin-top:0">Create Shortcuts on your iPhone that call the scoreboard. They also run from the Apple Watch
+      <h3 style="margin:0">Apple Watch &amp; Siri<button type="button" class="i" data-i="i-watch" aria-label="More info">i</button></h3>
+      <div id="i-watch" hidden>
+      <p class="small muted">Create Shortcuts on your iPhone that call the scoreboard. They also run from the Apple Watch
         (Shortcuts app, a watch-face complication, or the Action button) and from Siri. Your iPhone must be on the scoreboard's Wi-Fi.</p>
       <ol class="steps small">
         <li>Open <b>Shortcuts</b> on iPhone, tap <b>+</b>, add the action <b>Get Contents of URL</b>.</li>
@@ -283,12 +287,13 @@ ol.steps li { margin-bottom: 8px; }
         <li>Name it (e.g. “Point Team A”), open its details (ⓘ) and turn on <b>Show on Apple Watch</b>.</li>
       </ol>
       <div id="watch-urls" class="small"></div>
+      </div>
     </div>
 
     <div class="card">
       <h3 style="margin-top:0">Wi-Fi</h3>
       <p class="small muted" style="margin-top:0" id="net-info"></p>
-      <div class="row"><button data-act="wifi-open">Change Wi-Fi network…</button><button data-act="reboot">Restart board</button></div>
+      <div class="row"><button data-act="wifi-open">Change network…</button><button data-act="reboot">Restart board</button></div>
     </div>
   </section>
 </main>
@@ -299,7 +304,7 @@ ol.steps li { margin-bottom: 8px; }
   <div class="dlg-body">
     <div class="field"><span class="lbl2">Sport</span><div class="sports" id="mf-sport"></div></div>
     <div id="mf-opts"></div>
-    <div class="field" id="mf-roster-field" hidden><span class="lbl2">Remembered players <span class="small">(tap a name to add it to a team, × to forget it)</span></span>
+    <div class="field" id="mf-roster-field" hidden><span class="lbl2">Remembered players<button type="button" class="i" data-i="i-roster" aria-label="More info">i</button></span><div class="more" id="i-roster" hidden>Tap a name to add it to a team, × to forget it.</div>
       <div id="mf-roster" class="rosterwrap"></div></div>
     <div id="mf-teams"></div>
     <div class="field"><span class="lbl2">Serving first</span><div class="seg" id="mf-first"></div></div>
@@ -651,10 +656,12 @@ function render() {
     if (m.over) {
       const result = mw === null ? "It's a tie, " + score : esc(T[mw].name) + " win" + (c.games > 1 ? " the match " + m.won[mw] + "–" + m.won[1 - mw] : ", " + score);
       over.innerHTML = '<div class="big">' + result + '</div>' +
-        '<div class="row"><button class="primary" data-act="rematch">Rematch</button><button data-act="newmatch">New match</button></div>';
+        '<div class="row"><button class="primary" data-act="rematch">Rematch</button><button data-act="newmatch">New match</button></div>' +
+        (S.clicker && S.clicker.connected ? '<p class="small muted" style="margin:8px 0 0">Or press the clicker for a rematch.</p>' : "");
     } else {
       over.innerHTML = '<div class="big">' + esc(T[g.winner].name) + " win " + unit + " " + m.n + ", " + score + '</div>' +
-        '<button class="primary" style="width:100%" data-act="nextgame">Start ' + unit + " " + (m.n + 1) + "</button>";
+        '<button class="primary" style="width:100%" data-act="nextgame">Start ' + unit + " " + (m.n + 1) + "</button>" +
+        (S.clicker && S.clicker.connected ? '<p class="small muted" style="margin:8px 0 0">Or press the clicker.</p>' : "");
     }
   }
 
@@ -1075,7 +1082,7 @@ function openWifi() {
   // manager prompts. The fields are removed again when the window closes.
   const plain = 'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true"';
   $("#wifi-body").innerHTML =
-    '<div class="field"><label for="ssid">Join network (leave empty to always use the scoreboard\'s own Wi-Fi)</label>' +
+    '<div class="field"><label for="ssid">Network name (empty: the board\'s own Wi-Fi)</label>' +
     '<input type="text" id="ssid" ' + plain + ' value="' + esc(savedSsid) + '"></div>' +
     '<div class="field"><label for="pw">Password</label><input type="text" id="pw" class="masked" ' + plain +
     ' placeholder="Leave empty to keep the saved password"></div>' +
@@ -1186,6 +1193,16 @@ function showView(v) {
 }
 $$("nav button").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
 
+document.addEventListener("click", e => {  // "i": show or hide the longer explanation
+  if (e.target.closest("label .more")) { e.preventDefault(); return; }  // reading it doesn't flip the switch
+  const b = e.target.closest("button.i");
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const more = document.getElementById(b.dataset.i);
+  more.hidden = !more.hidden;
+  b.classList.toggle("on", !more.hidden);
+}, true);
 document.addEventListener("click", async e => {
   const closer = e.target.closest("[data-close]");
   if (closer) { closer.closest("dialog").close(); return; }

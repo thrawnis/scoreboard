@@ -593,6 +593,17 @@ App::Err App::newMatch(JsonObjectConst body) {
   return {};
 }
 
+bool App::clickerContinue() {
+  if (!match || !match->game->over()) return false;
+  if (!match->matchOver()) return nextGame().code == 0;
+  // A rematch: the same sport, settings and players; the first team serves first, as in a new match.
+  JsonDocument body;
+  body["cfg"] = match->d["cfg"];
+  body["teams"] = match->d["teams"];
+  body["first_serving"] = 0;
+  return newMatch(body.as<JsonObjectConst>()).code == 0;
+}
+
 App::Err App::nextGame() {
   Err e0 = needMatch();
   if (e0.code) return e0;

@@ -53,6 +53,9 @@ The AB Shutter3's two buttons send the same key, so presses are told apart by pa
 **double press** (two within 0.4 s) and a **long press** (held 0.7 s). Each does what Settings says
 (Settings > Bluetooth clicker), by default: a point for the remote's team, a point for the other team, and
 undo. A single press is applied 0.4 s after the release, once it's clear it wasn't a double press.
+Once a game is over, the next press (other than undo) starts the next game; once the match is over (the
+board alternates MATCH and OVER), a rematch with the same sport, settings and players. To change the
+players, start a new match in the web app.
 
 ## A page when a phone joins (captive portal)
 
@@ -71,7 +74,7 @@ nothing when the board has joined another network.
 ## Serial console (115200)
 
 `help`, `status` (also uptime, free RAM and why the board last restarted), `a` / `b`, `point` / `loss`,
-`u`, `api METHOD PATH [JSON]`, `snap`, `fill RRGGBB [secs]`, `forget`, `reboot`, `bootloader`.
+`u`, `press single|double|long` (as a clicker press), `api METHOD PATH [JSON]`, `snap`, `fill RRGGBB [secs]`, `forget`, `reboot`, `bootloader`.
 
 ## Tests on the computer
 

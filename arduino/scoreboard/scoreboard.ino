@@ -292,6 +292,7 @@ static const char *HELP =
     "  snap                 dump the frame buffer (RGB565 hex rows)\n"
     "  fill RRGGBB [secs]   one colour on every LED, default 15 s\n"
     "  forget               pair with a different clicker\n"
+    "  press P              act as a clicker press: single, double or long\n"
     "  reboot | bootloader  restart (into the firmware-update drive)";
 
 struct SerialSink : app::Sink {
@@ -306,6 +307,16 @@ static void apiPrint(const char *method, const std::string &path, const std::str
   SerialSink s;
   if (r.body) r.body->emit(s);
   Serial.print("\r\n");
+}
+
+// A clicker press pattern ("single", "double", "long"): do what Settings says.
+static void clickerPress(const char *pattern) {
+  std::string action = theApp->clickerAction(pattern);
+  if (action == "none") return;
+  if (action != "undo" && theApp->clickerContinue()) return;  // game or match over: carry on
+  JsonDocument q;
+  q.to<JsonObject>();
+  theApp->handle("POST", "/api/w/" + action, q.as<JsonObjectConst>(), "");
 }
 
 static void command(String line) {
@@ -355,6 +366,9 @@ static void command(String line) {
     double secs = s1 < 0 ? 15 : atof(arg.substring(s1 + 1).c_str());
     display.testFill(rgb, monotonic() + secs);
     Serial.println("OK showing the colour; the scoreboard returns afterwards");
+  } else if (cmd == "press") {  // as a clicker press: press single|double|long
+    clickerPress(arg.c_str());
+    Serial.println("OK");
   } else if (cmd == "forget") {
     clicker.forget();
     Serial.println("OK: the next clicker found will be paired");
@@ -415,13 +429,7 @@ void setup() {
   server.collectHeaders("User-Agent");  // the welcome page tells iPhones (no link out of its window) apart
   server.begin();
   clicker.begin(
-      [](const char *pattern) {  // a press pattern: do what Settings says
-        std::string action = theApp->clickerAction(pattern);
-        if (action == "none") return;
-        JsonDocument q;
-        q.to<JsonObject>();
-        theApp->handle("POST", "/api/w/" + action, q.as<JsonObjectConst>(), "");
-      },
+      clickerPress,
       [](bool on, const std::string &name) {  // connected or not: shown in the app's Settings
         theApp->clickerOn = on;
         theApp->clickerName = name;
