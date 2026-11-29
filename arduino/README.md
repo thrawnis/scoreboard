@@ -54,6 +54,15 @@ The AB Shutter3's two buttons send the same key, so presses are told apart by pa
 (Settings > Bluetooth clicker), by default: a point for the remote's team, a point for the other team, and
 undo. A single press is applied 0.4 s after the release, once it's clear it wasn't a double press.
 
+## Opening the app by itself (captive portal)
+
+On the board's own Wi-Fi network, the board answers every name a phone looks up with its own address and
+redirects requests for other sites to the scoreboard. A phone checks for internet as it joins, gets the
+redirect and takes the network for a sign-in page: an iPhone opens the app straight away (in its pop-up
+sign-in window), most Android phones show a "Sign in to network" notification that opens it. Choose "Use
+without internet" if the phone asks. Turn it off in Settings ("Open the scoreboard by itself..."); it does
+nothing when the board has joined another network.
+
 ## Serial console (115200)
 
 `help`, `status` (also uptime, free RAM and why the board last restarted), `a` / `b`, `point` / `loss`,

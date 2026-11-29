@@ -633,6 +633,7 @@ void App::buildState(JsonObject out) {
   ck["name"] = clickerName;
   JsonObject map = ck["map"].to<JsonObject>();
   for (const char *p : {"single", "double", "long"}) map[p] = clickerAction(p);
+  out["captive"] = captive();
   out["v"] = version;
   out["now"] = now;
   out["synced"] = synced;
@@ -1075,6 +1076,11 @@ App::Err App::route(const string &method, const string &path, JsonObjectConst bo
           settingsChanged();
           rebootDue = mono() + 1.5;
         }
+      }
+      if (hasKey(body, "captive")) {  // open the app by itself when a phone joins (applies at once)
+        meta["captive"] = pyval::truthy(body["captive"]);
+        saveMeta();
+        settingsChanged();
       }
       if (hasKey(body, "clicker")) {  // Bluetooth clicker: what each press pattern does (see clicker.h)
         JsonVariantConst ck = body["clicker"];

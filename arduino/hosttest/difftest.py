@@ -122,7 +122,8 @@ class Pair:
             a, b = relax_errors(json.loads(text)), relax_errors(json.loads(cc["text"]))
             for d in (b, b.get("state") if isinstance(b, dict) else None):
                 if isinstance(d, dict):
-                    d.pop("clicker", None)  # the Bluetooth clicker exists only in the C++ version
+                    d.pop("clicker", None)  # the Bluetooth clicker and the captive portal exist only
+                    d.pop("captive", None)  # in the C++ version
             r = same(a, b)
             if r is not True:
                 raise AssertionError("%s %s %s: differs at %s\npython: %s\nc++:    %s" % (

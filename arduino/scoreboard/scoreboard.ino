@@ -8,6 +8,7 @@
 // FS: 1MB)", CPU Speed 150 MHz. (Not faster: at 200 MHz the panel driver clocks data out faster than
 // these panels take it, which shows as static.) Generated files (fonts.h, www.h, src/hidm): arduino/tools/*.py.
 
+#include <DNSServer.h>
 #include <LEAmDNS.h>
 #include <LittleFS.h>
 #include <WebServer.h>
@@ -88,7 +89,43 @@ struct ChunkSink : app::Sink {
   void write(const char *data, size_t len) override { server.sendContent(data, len); }
 };
 
+// ---------------------------------------------------------------- captive portal
+//
+// On the board's own network (and unless turned off in Settings): every name a phone looks up gets the
+// board's address, and a request for any name but the board's is redirected to the scoreboard. A phone
+// checks for internet as it joins (Apple: captive.apple.com, Android: connectivitycheck.gstatic.com), gets
+// the redirect, takes the network for a sign-in page and opens it: the app, at once (iPhone), or from a
+// "Sign in to network" notification (most Android phones).
+
+static DNSServer dns;
+static bool dnsOn = false;
+
+static void captiveLoop() {
+  bool want = theApp->captive() && net.mode == "ap";
+  if (want && !dnsOn) {
+    dnsOn = dns.start(53, "*", WiFi.softAPIP());
+  } else if (!want && dnsOn) {
+    dns.stop();
+    dnsOn = false;
+  }
+  if (dnsOn) dns.processNextRequest();
+}
+
+static bool redirectedToPortal() {
+  if (!dnsOn) return false;
+  String host = server.hostHeader();
+  int colon = host.indexOf(':');
+  if (colon >= 0) host = host.substring(0, colon);
+  host.toLowerCase();
+  if (host.isEmpty() || host == net.ip.c_str() || host == "scoreboard.local" || host == "scoreboard") return false;
+  server.sendHeader("Location", String("http://") + net.ip.c_str() + "/");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(302, "text/html", "<a href=\"/\">Scoreboard</a>");
+  return true;
+}
+
 static void handleRequest() {
+  if (redirectedToPortal()) return;
   String uri = server.uri();
   if (uri.startsWith("/api/")) {
     HTTPMethod m = server.method();
@@ -325,6 +362,7 @@ void loop() {
   rp2040.wdt_reset();
   server.handleClient();
   MDNS.update();
+  captiveLoop();
   serialLoop();
   theApp->tick();
   clicker.loop();

@@ -97,6 +97,8 @@ class App {
   bool clickerOn = false;
   string clickerName;
   string clickerAction(const char *pattern);  // what "single", "double" or "long" does (Settings)
+  // Open the app by itself when a phone joins the board's own Wi-Fi (a captive portal): on unless turned off
+  bool captive() { return meta["captive"].isNull() ? true : meta["captive"].as<bool>(); }
 
   Fs &fs;
   std::vector<long> ids;  // saved games, newest first

@@ -264,6 +264,9 @@ ol.steps li { margin-bottom: 8px; }
         <input type="checkbox" id="flip"></div>
       <div class="row" style="margin-bottom:12px"><label for="anims" style="flex:3">Scoring animations on the board (a short glow for each point, a bigger one for a game, set or match)</label>
         <input type="checkbox" id="anims"></div>
+      <div class="row" id="captive-row" style="margin-bottom:12px" hidden><label for="captive" style="flex:3">Open the
+        scoreboard by itself when a phone joins its Wi-Fi (on the board's own network)</label>
+        <input type="checkbox" id="captive"></div>
       <div class="row"><label for="speak" style="flex:3">Announce the score on this phone</label>
         <input type="checkbox" id="speak"></div>
     </div>
@@ -1068,6 +1071,8 @@ async function loadSettings() {
     $("#anims").checked = S.animations !== false;
     renderColorPicker();
     $("#flip").checked = S.serpentine !== false;
+    $("#captive-row").hidden = S.captive === undefined;  // boards with the Arduino firmware
+    $("#captive").checked = S.captive !== false;
     renderClicker();
     $$("#remote-team button").forEach(b => b.classList.toggle("on", +b.dataset.v === (S.remote_team === 0 ? 0 : 1)));
     $$("#court button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.court || "over")));
@@ -1109,6 +1114,9 @@ $("#clicker-map").addEventListener("change", e => {
 
 $("#bright").addEventListener("input", e => { $("#bright-v").textContent = e.target.value + "%"; });
 $("#bright").addEventListener("change", e => act("/api/settings", {brightness: +e.target.value}, false));
+$("#captive").addEventListener("change", async e => {
+  if (!await act("/api/settings", {captive: e.target.checked}, false)) e.target.checked = !e.target.checked;
+});
 $("#anims").addEventListener("change", async e => {
   if (!await act("/api/settings", {animations: e.target.checked}, false)) e.target.checked = !e.target.checked;
 });
