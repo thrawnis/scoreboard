@@ -4,6 +4,11 @@ A Wi-Fi scoreboard for pickleball and other sports, running on a Raspberry Pi Pi
 CircuitPython. It drives a 64x64 LED board (two 64x32 HUB75 panels stacked) and serves a phone-friendly
 web app for scoring and settings. It makes its own Wi-Fi network, or joins yours.
 
+> **Two versions:** the board now runs the **Arduino version** in [`arduino/`](arduino/README.md): the same
+> web app, API and layouts, rewritten in C++, with a Bluetooth clicker and much more free RAM. This README
+> describes the original CircuitPython version (the files in this folder), which still works and is
+> what the Arduino version was ported from and is tested against.
+
 > This repository is public. Never commit Wi-Fi passwords or other secrets: `settings.toml` and
 > `wifi.json` are git-ignored on purpose.
 
