@@ -124,10 +124,41 @@ button{font:inherit;border:0;border-radius:12px;padding:10px 16px;background:#24
 p{color:#9aa4b2;font-size:15px}.here{color:#9aa4b2;font-size:14px}</style></head><body>
 <h1>Scoreboard</h1><p>You're connected. Open the scoreboard in your browser at</p>
 <div class="url" id="u">http://%IP%</div><button onclick="navigator.clipboard&&navigator.clipboard.writeText('http://%IP%');this.textContent='Copied'">Copy</button>
-<a class="go" href="http://%IP%/" target="_blank">Open in your browser</a>
-<p><b>iPhone:</b> tap <b>Done</b> or <b>Cancel</b> at the top, choose <b>Use Without Internet</b>, then open Safari and go to <b>%IP%</b>.
-(Add it to your Home Screen once and it opens like an app.)</p>
-<p><a class="here" href="http://%IP%/">or use it here instead</a></p></body></html>)";
+%OPEN%<a class="go" href="http://%IP%/portal-done">Continue</a>
+<p>Then open %BROWSER% and go to <b>%IP%</b>. (Add it to your Home Screen once and it opens like an app.)</p>
+<p><a class="here" href="http://%IP%/">or use the scoreboard here instead</a></p></body></html>)";
+
+// After Continue: the phone's internet check is answered "online", so the sign-in window offers Done and
+// closes, and the phone stays on the network without a "no internet" warning.
+static const char DONE_PAGE[] = R"(<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Scoreboard</title><style>
+body{font:17px/1.4 -apple-system,system-ui,sans-serif;margin:0;padding:24px 20px;background:#0b0f14;color:#f3f4f6;text-align:center}
+.url{font:700 28px ui-monospace,Menlo,monospace;margin:10px 0;user-select:all}p{color:#9aa4b2}</style></head><body>
+<h1>All set</h1><p>Tap <b>Done</b> at the top, then open %BROWSER% and go to</p><div class="url">http://%IP%</div></body></html>)";
+
+static IPAddress accepted[16];  // phones that tapped Continue (until the board restarts)
+static int acceptedCount = 0;
+
+static bool isAccepted(const IPAddress &ip) {
+  for (int i = 0; i < acceptedCount; i++)
+    if (accepted[i] == ip) return true;
+  return false;
+}
+
+static bool isIphone() {
+  String ua = server.header("User-Agent");
+  return ua.indexOf("iPhone") >= 0 || ua.indexOf("iPad") >= 0 || ua.indexOf("CaptiveNetworkSupport") >= 0;
+}
+
+static String portalPage(const char *tmpl) {
+  String page = tmpl;
+  bool apple = isIphone();
+  // A link out of the sign-in window works on most Android phones; an iPhone's never opens Safari.
+  page.replace("%OPEN%", apple ? "" : "<a class=\"go\" href=\"http://%IP%/\" target=\"_blank\">Open in your browser</a>");
+  page.replace("%BROWSER%", apple ? "Safari" : "your browser");
+  page.replace("%IP%", net.ip.c_str());
+  return page;
+}
 
 static bool redirectedToPortal() {
   if (!dnsOn) return false;
@@ -136,17 +167,40 @@ static bool redirectedToPortal() {
   if (colon >= 0) host = host.substring(0, colon);
   host.toLowerCase();
   if (host.isEmpty() || host == net.ip.c_str() || host == "scoreboard.local" || host == "scoreboard") return false;
+  server.sendHeader("Cache-Control", "no-store");
+  if (isAccepted(server.client().remoteIP())) {
+    // This phone tapped Continue: answer its internet checks "online" (Apple's page says Success, Android's
+    // check wants 204), so its sign-in window closes and the network counts as connected.
+    String uri = server.uri();
+    if (uri.indexOf("generate_204") >= 0 || uri.indexOf("gen_204") >= 0) {
+      server.send(204, "text/plain", "");
+    } else {
+      server.send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+    }
+    return true;
+  }
   // Any other site (the phone's internet check included): the welcome page. Not "Success", not 204, so the
   // phone takes the network for a sign-in page and shows this.
-  String page = WELCOME;
-  page.replace("%IP%", net.ip.c_str());
+  server.send(200, "text/html", portalPage(WELCOME));
+  return true;
+}
+
+static bool portalDone() {
+  if (server.uri() != "/portal-done") return false;
+  IPAddress ip = server.client().remoteIP();
+  if (!isAccepted(ip)) {
+    if (acceptedCount < 16)
+      accepted[acceptedCount++] = ip;
+    else
+      accepted[15] = ip;
+  }
   server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "text/html", page);
+  server.send(200, "text/html", portalPage(DONE_PAGE));
   return true;
 }
 
 static void handleRequest() {
-  if (redirectedToPortal()) return;
+  if (redirectedToPortal() || portalDone()) return;
   String uri = server.uri();
   if (uri.startsWith("/api/")) {
     HTTPMethod m = server.method();
@@ -358,6 +412,7 @@ void setup() {
   theApp = new app::App(flashFs, "/data", wallNow, monotonic, setWall, netInfo, [] { rp2040.reboot(); });
   startNetwork();
   server.onNotFound(handleRequest);
+  server.collectHeaders("User-Agent");  // the welcome page tells iPhones (no link out of its window) apart
   server.begin();
   clicker.begin(
       [](const char *pattern) {  // a press pattern: do what Settings says

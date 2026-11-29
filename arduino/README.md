@@ -60,9 +60,11 @@ On the board's own Wi-Fi network, the board answers every name a phone looks up 
 answers requests for other sites with a short welcome page. A phone checks for internet as it joins, gets
 that page and takes the network for a sign-in page: an iPhone shows it straight away in its pop-up
 sign-in window, most Android phones from a "Sign in to network" notification. The page gives the
-scoreboard's address (with Copy), an "Open in your browser" link (Android) and, for iPhone, how to get to
-it in Safari (Done, "Use Without Internet", then the address), plus a link to use it in the window
-anyway. The app itself isn't shown in that window: it's a small browser of its own that forgets settings,
+scoreboard's address (with Copy), an "Open in your browser" link on Android (an iPhone's sign-in window
+can't open Safari, so iPhones don't get it), a **Continue** button and a link to use it in the window
+anyway. Continue marks the phone (by its address, until the board restarts) so its internet checks are
+answered "online": the sign-in window offers Done and closes, the phone stays on the network without a "no
+internet" warning, and you open the address in your browser. The app itself isn't shown in that window: it's a small browser of its own that forgets settings,
 closes when you switch apps, and on iPhone kept scrolling to text boxes. Turn it off in Settings; it does
 nothing when the board has joined another network.
 
