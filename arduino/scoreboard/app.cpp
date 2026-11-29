@@ -615,8 +615,24 @@ int App::remoteTeam() {
   return pyval::truthy(v) ? 1 : 0;
 }
 
+string App::clickerAction(const char *pattern) {
+  // What a clicker press pattern does: an /api/w/ action ("point", "loss", "a", "b", "undo", "clock") or
+  // "none". Defaults: one press for the remote's team, two for the other team, a long press undoes.
+  JsonVariantConst v = meta["clicker"][pattern];
+  if (v.is<const char *>()) return v.as<const char *>();
+  if (!strcmp(pattern, "single")) return "point";
+  if (!strcmp(pattern, "double")) return "loss";
+  if (!strcmp(pattern, "long")) return "undo";
+  return "none";
+}
+
 void App::buildState(JsonObject out) {
   double now = clock();
+  JsonObject ck = out["clicker"].to<JsonObject>();
+  ck["connected"] = clickerOn;
+  ck["name"] = clickerName;
+  JsonObject map = ck["map"].to<JsonObject>();
+  for (const char *p : {"single", "double", "long"}) map[p] = clickerAction(p);
   out["v"] = version;
   out["now"] = now;
   out["synced"] = synced;
@@ -1061,7 +1077,15 @@ App::Err App::route(const string &method, const string &path, JsonObjectConst bo
         }
       }
       if (hasKey(body, "clicker")) {  // Bluetooth clicker: what each press pattern does (see clicker.h)
-        meta["clicker"] = body["clicker"];
+        JsonVariantConst ck = body["clicker"];
+        if (!ck.is<JsonObjectConst>()) return {400, "clicker: {single, double, long: action}"};
+        for (JsonPairConst kv : ck.as<JsonObjectConst>()) {
+          string p = kv.key().c_str();
+          if (p != "single" && p != "double" && p != "long") return {400, "clicker presses: single, double, long"};
+          if (!strIn(kv.value(), {"point", "loss", "a", "b", "undo", "clock", "none"}))
+            return {400, "clicker actions: point, loss, a, b, undo, clock, none"};
+          meta["clicker"][p] = kv.value();
+        }
         saveMeta();
         settingsChanged();
       }

@@ -256,6 +256,10 @@ ol.steps li { margin-bottom: 8px; }
         <div class="seg" id="court"><button data-v="over">From above</button><button data-v="mirror">From above, mirrored</button><button data-v="same">Right court always on right</button></div></div>
       <div class="field"><span class="lbl2">Remote button: the big button scores a point for this team, the small button a point for the other</span>
         <div class="seg" id="remote-team"><button data-v="0">Team A</button><button data-v="1">Team B</button></div></div>
+      <div class="field" id="clicker-row" hidden><span class="lbl2">Bluetooth clicker: <b id="clicker-state"></b></span>
+        <div class="grid2" id="clicker-map"></div>
+        <p class="small muted" style="margin:4px 0 0">Switch the clicker on near the board and it pairs by itself. Two presses
+          in a row are a double press; holding a button for about a second is a long press.</p></div>
       <div class="row" id="flip-row" style="margin-bottom:12px"><label for="flip" style="flex:3">Bottom panel mounted upside-down (try this if the lower half looks flipped)</label>
         <input type="checkbox" id="flip"></div>
       <div class="row" style="margin-bottom:12px"><label for="anims" style="flex:3">Scoring animations on the board (a short glow for each point, a bigger one for a game, set or match)</label>
@@ -1064,6 +1068,7 @@ async function loadSettings() {
     $("#anims").checked = S.animations !== false;
     renderColorPicker();
     $("#flip").checked = S.serpentine !== false;
+    renderClicker();
     $$("#remote-team button").forEach(b => b.classList.toggle("on", +b.dataset.v === (S.remote_team === 0 ? 0 : 1)));
     $$("#court button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.court || "over")));
   }
@@ -1082,6 +1087,25 @@ async function loadSettings() {
     $("#ssid").value = info.wifi_ssid || "";
   } catch (e) { $("#net-info").textContent = "Couldn't read network info."; }
 }
+
+// The Bluetooth clicker (boards with the Arduino firmware): what each press pattern does.
+const CLICKER_ACTIONS = [["point", "Point for the remote's team"], ["loss", "Point for the other team"],
+                         ["a", "Point for Team A"], ["b", "Point for Team B"], ["undo", "Undo"],
+                         ["clock", "Start / stop the clock"], ["none", "Nothing"]];
+function renderClicker() {
+  const ck = S && S.clicker;
+  $("#clicker-row").hidden = !ck;
+  if (!ck) return;
+  $("#clicker-state").textContent = ck.connected ? "connected" + (ck.name ? " (" + ck.name + ")" : "") : "not connected";
+  $("#clicker-map").innerHTML = [["single", "One press"], ["double", "Double press"], ["long", "Long press"]].map(([p, l]) =>
+    '<div><label class="small muted" for="ck-' + p + '">' + l + '</label><select id="ck-' + p + '" data-ck="' + p + '">' +
+    CLICKER_ACTIONS.map(([v, t]) => '<option value="' + v + '"' + (ck.map[p] === v ? " selected" : "") + ">" + esc(t) + "</option>").join("") +
+    "</select></div>").join("");
+}
+$("#clicker-map").addEventListener("change", e => {
+  const sel = e.target.closest("[data-ck]");
+  if (sel) act("/api/settings", {clicker: {[sel.dataset.ck]: sel.value}}, false);
+});
 
 $("#bright").addEventListener("input", e => { $("#bright-v").textContent = e.target.value + "%"; });
 $("#bright").addEventListener("change", e => act("/api/settings", {brightness: +e.target.value}, false));

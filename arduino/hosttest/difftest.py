@@ -120,6 +120,9 @@ class Pair:
                 method, path, raw[:200], code, ctype, cc["code"], cc["ctype"], text[:400], cc["text"][:400]))
         if ctype == "application/json":
             a, b = relax_errors(json.loads(text)), relax_errors(json.loads(cc["text"]))
+            for d in (b, b.get("state") if isinstance(b, dict) else None):
+                if isinstance(d, dict):
+                    d.pop("clicker", None)  # the Bluetooth clicker exists only in the C++ version
             r = same(a, b)
             if r is not True:
                 raise AssertionError("%s %s %s: differs at %s\npython: %s\nc++:    %s" % (

@@ -93,6 +93,10 @@ class App {
   std::function<double()> clock;
   string dir;
   int remoteTeam();
+  // The Bluetooth clicker (clicker.h sets these; the state shows them)
+  bool clickerOn = false;
+  string clickerName;
+  string clickerAction(const char *pattern);  // what "single", "double" or "long" does (Settings)
 
   Fs &fs;
   std::vector<long> ids;  // saved games, newest first
