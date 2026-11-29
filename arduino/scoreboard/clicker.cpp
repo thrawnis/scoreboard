@@ -131,6 +131,7 @@ void Clicker::seen(const uint8_t *a, int type, const char *n) {
 }
 
 void Clicker::linkLost() {
+  if (linkUp) downSince = millis();
   linkUp = false;
   leConnected = false;
   statusDue = true;
@@ -147,18 +148,24 @@ void Clicker::btLoop() {}  // (connecting moved to connectStep(): see there)
 void Clicker::connectStep() {
   unsigned long now = millis();
   if (!btReady || linkUp) return;
+  // Listening for the clicker non-stop (100% of the time) made the radio draw current in bursts, which
+  // showed as a periodic flicker on the panels. So it listens 30 ms of every 300 ms (a waking clicker
+  // repeats itself, so it is still heard within a second or two), and after a minute without one, it
+  // tries every 10 s instead of every second.
+  unsigned long gap = (now - downSince > 60000) ? 10000 : 1000;
   switch (state) {
     case IDLE:
-      if (now - lastTry < 1000) return;
+      if (now - lastTry < gap) return;
       lastTry = now;
       if (known || seenOne) {
         BluetoothLock l;
         leConnected = false;
+        gap_set_connection_parameters(0x01E0, 0x0030, 6, 12, 0, 400, 2, 30);  // listen 30 of 300 ms
         gap_connect(addr, (bd_addr_type_t)addrType);
         state = CONNECTING;
       } else {
         BluetoothLock l;
-        gap_set_scan_params(1, 0x30, 0x30, 0);
+        gap_set_scan_params(1, 0x01E0, 0x0030, 0);  // active scan, 30 ms of every 300 ms
         gap_start_scan();
         state = SCANNING;
       }

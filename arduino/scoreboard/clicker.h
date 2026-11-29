@@ -40,6 +40,7 @@ class Clicker {
   int addrType = 0;
   std::string name;
   unsigned long lastTry = 0, stateAt = 0;
+  volatile unsigned long downSince = 0;  // when the clicker was last lost (0: since start-up)
   enum { IDLE, SCANNING, CONNECTING } state = IDLE;
   void connectStep();
   // press pattern
