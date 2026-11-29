@@ -1,0 +1,73 @@
+# Scoreboard: the Arduino version
+
+The same scoreboard as the CircuitPython version in the repository root (the same web app, API, layouts and
+saved-file formats), rewritten in C++ for the Arduino core for the Pico 2 W, which adds what CircuitPython
+can't do on this board: a **Bluetooth clicker**, and much more RAM (about 355 KB free while running,
+against about 115 KB).
+
+## What's where
+
+| File | What it does | Ported from |
+| --- | --- | --- |
+| `scoreboard/scoreboard.ino` | Start-up, Wi-Fi, web server, serial console, main loop | `code.py` |
+| `scoreboard/sports.cpp` | The rules and scoring for every sport | `sports.py` |
+| `scoreboard/app.cpp` | Match state, saving, the HTTP API | `scoreapp.py`, `colors.py` |
+| `scoreboard/display.cpp` | All LED layouts and animations | `panel.py`, `anim.py`, `icons.py` |
+| `scoreboard/qr.cpp` | The start screen's QR codes | `qr.py` |
+| `scoreboard/clicker.cpp` | The Bluetooth clicker | (new) |
+| `scoreboard/gfx.h` | Drawing: text placed as CircuitPython's display_text placed it | |
+| `scoreboard/lfs_fs.h` | Files on the Pico's flash (LittleFS) | |
+
+Generated (don't edit; re-run the tool): `fonts.h` (`tools/bdf2h.py`, from `fonts/*.bdf`), `www.h`
+(`tools/embed_www.py`, the web app built into the firmware) and `src/hidm/` (`tools/vendor_hid.py`: the
+core's Bluetooth HID library with a callback for button releases, which a long press needs).
+
+## Building and flashing
+
+Needs `arduino-cli` with the `rp2040:rp2040` core (Earle Philhower's, 6.4 or later) and the libraries
+Adafruit Protomatter, Adafruit GFX Library and ArduinoJson (7.x).
+
+```
+python3 arduino/tools/bdf2h.py && python3 arduino/tools/embed_www.py && python3 arduino/tools/vendor_hid.py
+arduino-cli compile -b rp2040:rp2040:rpipico2w:ipbtstack=ipv4btcble,flash=4194304_1048576 \
+    --output-dir arduino/scoreboard/build arduino/scoreboard
+```
+
+Copy `build/scoreboard.ino.uf2` to the board's `RP2350` drive: hold BOOTSEL while plugging it in, or send
+`bootloader` on the serial console (or open the serial port at 1200 baud). The board keeps its saved games
+across updates (LittleFS, the last 1 MB of flash). Going back to CircuitPython means flashing its UF2 and
+copying the files over again; its saved games don't carry over.
+
+The panels' refresh interrupt runs on the second core, so Wi-Fi and Bluetooth can't hold it up (on one core
+they made it flicker). A watchdog restarts the board if the main loop ever stops for 8 seconds; the match
+is saved and resumes.
+
+## The Bluetooth clicker
+
+Switch a Bluetooth LE clicker on near the board (a camera remote such as the "AB Shutter3", or any small
+Bluetooth keyboard). The board pairs with the first one it hears that advertises the keyboard (HID)
+service, remembers it (`/data/clicker.json`) and reconnects to it after it sleeps or the board restarts.
+`forget` on the serial console pairs with a different one.
+
+The AB Shutter3's two buttons send the same key, so presses are told apart by pattern: **one press**, a
+**double press** (two within 0.4 s) and a **long press** (held 0.7 s). Each does what Settings says
+(Settings > Bluetooth clicker), by default: a point for the remote's team, a point for the other team, and
+undo. A single press is applied 0.4 s after the release, once it's clear it wasn't a double press.
+
+## Serial console (115200)
+
+`help`, `status` (also uptime, free RAM and why the board last restarted), `a` / `b`, `point` / `loss`,
+`u`, `api METHOD PATH [JSON]`, `snap`, `fill RRGGBB [secs]`, `forget`, `reboot`, `bootloader`.
+
+## Tests on the computer
+
+The C++ app, rules and display also build on the computer (`hosttest/host_main.cpp`):
+
+- `hosttest/difftest.py` runs the C++ app and the Python app side by side through the same random request
+  sequences (every sport, undo, corrections, clocks, settings, history, watch endpoints, malformed
+  requests, restarts) and compares every reply. Tens of thousands of requests agree.
+- `hosttest/render.py` draws the screens and checks them: nothing lit on the case's covered edge, and the
+  start screen's QR codes decode (needs `zbarimg` and Pillow). Pictures go to `hosttest/out/`.
+
+Build the host program with `g++ -std=c++17 -I <ArduinoJson>/src hosttest/host_main.cpp scoreboard/app.cpp
+scoreboard/sports.cpp scoreboard/display.cpp scoreboard/qr.cpp -o hosttest/hostapp` (from `arduino/`).
