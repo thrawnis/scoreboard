@@ -7,6 +7,8 @@
 #include <LittleFS.h>
 #include <btstack.h>
 
+#include <BluetoothLock.h>
+
 #include "json.h"
 #include "src/hidm/BluetoothHIDMaster.h"
 
@@ -37,6 +39,10 @@ static void hciEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
   uint8_t ev = hci_event_packet_get_type(packet);
   if (ev == HCI_EVENT_DISCONNECTION_COMPLETE) {
     self->linkLost();  // the library keeps saying "connected" after a BLE link drops
+    return;
+  }
+  if (ev == HCI_EVENT_LE_META && hci_event_le_meta_get_subevent_code(packet) == HCI_SUBEVENT_LE_CONNECTION_COMPLETE) {
+    if (hci_subevent_le_connection_complete_get_status(packet) == ERROR_CODE_SUCCESS) self->linkMade();
     return;
   }
   if (ev != GAP_EVENT_ADVERTISING_REPORT) return;
@@ -124,31 +130,64 @@ void Clicker::seen(const uint8_t *a, int type, const char *n) {
   seenOne = true;
 }
 
-void Clicker::linkLost() { linkUp = false; }
+void Clicker::linkLost() {
+  linkUp = false;
+  leConnected = false;
+  statusDue = true;
+}
 
-void Clicker::btLoop() {
-  if (!btReady || linkUp || millis() - lastTry < 1000) return;
-  lastTry = millis();
-  bool ok;
-  if (known || seenOne) {
-    ok = hid.connectBLE(addr, addrType);  // waits up to 5 s for the clicker to answer (it may be asleep)
-    if (!ok && !known) seenOne = false;   // never connected yet: look again
-  } else {
-    hid.connectBLE();  // a 5 s scan: hciEvent() notes a device with the HID service
-    ok = hid.connected();
-    if (ok) {
-      memcpy(addr, hid.lastConnectedAddress(), 6);
-      addrType = hid.lastConnectedAddressType();
-      if (name.empty()) name = "clicker";
-    }
-  }
-  if (ok) {
-    linkUp = true;
-    if (!known) {
-      known = true;
-      save();
-    }
-    statusDue = true;
+void Clicker::linkMade() { leConnected = true; }
+
+void Clicker::btLoop() {}  // (connecting moved to connectStep(): see there)
+
+// Connecting, one step per main-loop pass, never waiting: the library's connectBLE() waits up to 5 s,
+// and run from the second core its Bluetooth locks held up the panels' refresh (flicker). The library
+// finishes a connection by itself (pairing, the HID service, reports); this only starts it, by address,
+// and watches for it. Without a known clicker it scans, and hciEvent() notes one advertising HID.
+void Clicker::connectStep() {
+  unsigned long now = millis();
+  if (!btReady || linkUp) return;
+  switch (state) {
+    case IDLE:
+      if (now - lastTry < 1000) return;
+      lastTry = now;
+      if (known || seenOne) {
+        BluetoothLock l;
+        leConnected = false;
+        gap_connect(addr, (bd_addr_type_t)addrType);
+        state = CONNECTING;
+      } else {
+        BluetoothLock l;
+        gap_set_scan_params(1, 0x30, 0x30, 0);
+        gap_start_scan();
+        state = SCANNING;
+      }
+      stateAt = now;
+      break;
+    case SCANNING:
+      if (seenOne || now - stateAt > 10000) {
+        BluetoothLock l;
+        gap_stop_scan();
+        state = IDLE;
+        lastTry = 0;  // connect at once if one was seen
+      }
+      break;
+    case CONNECTING:
+      if (leConnected) {  // the link is up; the library sets up pairing and the reports on its own
+        state = IDLE;
+        linkUp = true;
+        if (!known) {
+          known = true;
+          save();
+        }
+        statusDue = true;
+      } else if (now - stateAt > 6000) {  // asleep or away: try again in a moment
+        BluetoothLock l;
+        gap_connect_cancel();
+        state = IDLE;
+        if (!known) seenOne = false;  // never connected yet: look again
+      }
+      break;
   }
 }
 
@@ -173,6 +212,7 @@ void Clicker::released(unsigned long now) {
 }
 
 void Clicker::loop() {
+  connectStep();
   unsigned long now = millis();
   if (statusDue || linkUp != reported) {
     statusDue = false;

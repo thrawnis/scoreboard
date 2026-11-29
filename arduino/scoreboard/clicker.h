@@ -28,17 +28,20 @@ class Clicker {
   void pressed(unsigned long now);
   void released(unsigned long now);
   void linkLost();
+  void linkMade();
   void seen(const uint8_t *addr, int type, const char *name);
 
  private:
   std::function<void(const char *)> act;
   std::function<void(bool, const std::string &)> status;
-  volatile bool linkUp = false, known = false, seenOne = false, statusDue = false;
+  volatile bool linkUp = false, known = false, seenOne = false, statusDue = false, leConnected = false;
   bool reported = false;
   uint8_t addr[6] = {0};
   int addrType = 0;
   std::string name;
-  unsigned long lastTry = 0;
+  unsigned long lastTry = 0, stateAt = 0;
+  enum { IDLE, SCANNING, CONNECTING } state = IDLE;
+  void connectStep();
   // press pattern
   volatile bool down = false, longSent = false;
   volatile int presses = 0;

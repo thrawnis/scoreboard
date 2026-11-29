@@ -5,7 +5,7 @@
 //   core 1: the panels' refresh interrupt (Adafruit Protomatter), and connecting the clicker
 //
 // Build: board "Raspberry Pi Pico 2W", IP/Bluetooth stack "IPv4 + Bluetooth", Flash Size "4MB (Sketch: 3MB,
-// FS: 1MB)". Generated files (fonts.h, www.h, src/hidm): arduino/tools/*.py.
+// FS: 1MB)", CPU Speed 200 MHz (a faster panel refresh). Generated files (fonts.h, www.h, src/hidm): arduino/tools/*.py.
 
 #include <Adafruit_Protomatter.h>
 #include <LEAmDNS.h>
@@ -57,12 +57,17 @@ void setup1() {
 }
 
 void loop1() {
-  clicker.btLoop();  // connecting waits up to 5 s; nothing else runs on this core
-  delay(20);
+  delay(1000);  // nothing else on this core: it only takes the panels' refresh interrupt
 }
 
+static uint16_t shown[64 * 64];
+static bool shownOnce = false;
+
 static void showCanvas() {
-  if (!panelsReady) return;
+  // Only a frame that changed goes to the panels: show() re-encodes the whole frame for them.
+  if (!panelsReady || (shownOnce && !memcmp(shown, canvas.px, sizeof(shown)))) return;
+  memcpy(shown, canvas.px, sizeof(shown));
+  shownOnce = true;
   memcpy(matrix->getBuffer(), canvas.px, sizeof(canvas.px));
   matrix->show();
 }
