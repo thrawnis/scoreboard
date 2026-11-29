@@ -102,6 +102,7 @@ main { padding: 12px; max-width: 760px; margin: 0 auto; }
 input[type=text], input[type=number], input[type=password], select { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
 input[type=range] { width: 100%; }
 input[type=checkbox] { flex: none !important; width: 24px; height: 24px; }
+input.masked { -webkit-text-security: disc; text-security: disc; }  /* a password without type="password" */
 .over { text-align: center; }
 .over .big { font-size: 22px; font-weight: 800; margin-bottom: 10px; }
 .sports { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
@@ -287,9 +288,10 @@ ol.steps li { margin-bottom: 8px; }
     <div class="card">
       <h3 style="margin-top:0">Wi-Fi</h3>
       <p class="small muted" style="margin-top:0" id="net-info"></p>
-      <div class="field"><label for="ssid">Join network (leave empty to always use the scoreboard's own Wi-Fi)</label><input type="text" id="ssid" autocapitalize="off" autocorrect="off"></div>
-      <div class="field"><label for="pw">Password</label><input type="password" id="pw" placeholder="Leave empty to keep the saved password"></div>
-      <div class="row field"><label for="wifi-open" style="flex:3">No password (open network)</label><input type="checkbox" id="wifi-open"></div>
+      <!-- The fields are made only when Settings opens (wifiFields()). In the iPhone's sign-in window (the
+           captive portal) a password box anywhere on the page counted as a login form, and the window kept
+           scrolling down to it. The password is also a text box shown as dots, not type="password". -->
+      <div id="wifi-fields"></div>
       <div class="row"><button data-act="wifi">Save</button><button data-act="reboot">Restart board</button></div>
       <p class="small muted">Changes take effect after a restart. If the network can't be joined, the board starts its own Wi-Fi instead.</p>
     </div>
@@ -1064,7 +1066,19 @@ async function exportAll() {
 
 /* ---------------------------------------------------------------- settings */
 
+function wifiFields() {
+  if ($("#ssid")) return;
+  const plain = 'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true"';
+  $("#wifi-fields").innerHTML =
+    '<div class="field"><label for="ssid">Join network (leave empty to always use the scoreboard\'s own Wi-Fi)</label>' +
+    '<input type="text" id="ssid" ' + plain + '></div>' +
+    '<div class="field"><label for="pw">Password</label><input type="text" id="pw" class="masked" ' + plain +
+    ' placeholder="Leave empty to keep the saved password"></div>' +
+    '<div class="row field"><label for="wifi-open" style="flex:3">No password (open network)</label><input type="checkbox" id="wifi-open"></div>';
+}
+
 async function loadSettings() {
+  wifiFields();
   $("#speak").checked = store("speak") === "1";
   if (S) {
     $("#bright").value = S.brightness; $("#bright-v").textContent = S.brightness + "%";
