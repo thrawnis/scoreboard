@@ -1,0 +1,156 @@
+// Scoreboard application: match state, game history storage and the HTTP API. A C++ port of scoreapp.py
+// (the CircuitPython version) with the same files on flash and the same API, so the web app is unchanged
+// and a board's saved games carry over. Plain C++ and ArduinoJson only: storage, the clock and network
+// details come in through small interfaces, so the same code runs on the computer for tests.
+//
+// Files under the data directory (as before):
+//   current.json      match in progress (Match.d)
+//   games/g<id>.json  full game record with its change history
+//   games/s<id>.json  that game's summary, for the history list (only the ids are kept in RAM)
+//   meta.json         id counter and board settings
+//   roster.json       remembered player names, most recently used first
+//   wifi.json         Wi-Fi network to join
+#pragma once
+
+#include "json.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "sports.h"
+
+namespace app {
+
+using std::string;
+
+// Where replies go, piece by piece (the web server's chunked reply, or a string in tests).
+struct Sink {
+  virtual ~Sink() {}
+  virtual void write(const char *data, size_t len) = 0;
+};
+
+// Files: LittleFS on the board, the computer's disk in tests.
+struct Fs {
+  virtual ~Fs() {}
+  virtual bool exists(const string &path) = 0;
+  virtual bool readAll(const string &path, string &out) = 0;
+  virtual bool parseJson(const string &path, JsonDocument &doc) = 0;  // straight from the file
+  virtual bool writeJson(const string &path, const JsonDocument &doc) = 0;  // streamed into the file
+  virtual bool remove(const string &path) = 0;
+  virtual bool rename(const string &from, const string &to) = 0;
+  virtual bool mkdir(const string &path) = 0;
+  virtual std::vector<string> list(const string &dir) = 0;  // file names
+  virtual void streamFile(const string &path, Sink &sink) = 0;  // in pieces of about 512 bytes
+};
+
+struct Body {
+  virtual ~Body() {}
+  virtual void emit(Sink &sink) = 0;
+};
+
+struct Reply {
+  int code = 200;
+  string ctype = "application/json";
+  std::unique_ptr<Body> body;
+  string text() const;  // the whole reply (tests, the serial console)
+};
+
+struct Celebrate {
+  int n = 0;  // counts scoring events; the display plays each new one once
+  int tm = -1;
+  string level, text;  // "point", "game", "unit", "match" or "serve"
+};
+
+struct Alert {
+  bool on = false;
+  string k;  // "switch"
+  double until = 0;
+};
+
+class App {
+ public:
+  static const int HISTORY_MAX = 20, ROSTER_MAX = 30;
+  static constexpr double SAVE_DELAY = 2;
+
+  App(Fs &fs, const string &dataDir, std::function<double()> clock, std::function<double()> monotonic,
+      std::function<void(double)> setClock = nullptr, std::function<void(JsonObject)> netInfo = nullptr,
+      std::function<void()> reboot = nullptr);
+
+  Reply handle(const string &method, const string &path, JsonObjectConst query, const string &rawBody);
+  void tick();
+  void flush();
+  string watchText();
+
+  // for the display and the clicker
+  long version = 1;
+  Celebrate celebrate;
+  Alert alert;
+  std::unique_ptr<sports::Match> match;
+  JsonDocument meta;
+  bool writable = true, synced = false;
+  std::function<double()> clock;
+  string dir;
+  int remoteTeam();
+  // The Bluetooth clicker (clicker.h sets these; the state shows them)
+  bool clickerOn = false;
+  string clickerName;
+  string clickerAction(const char *pattern);  // what "single", "double" or "long" does (Settings)
+
+  Fs &fs;
+  std::vector<long> ids;  // saved games, newest first
+  std::vector<string> roster;
+  void buildState(JsonObject out);
+
+ private:
+  std::function<double()> mono;
+  std::function<void(double)> setClock;
+  std::function<void(JsonObject)> netInfo;
+  std::function<void()> rebootFn;
+  double saveDue = -1, rebootDue = -1;
+  std::vector<long> unsyncedIds;
+
+  string p(const string &name) const { return dir + "/" + name; }
+  string gamePath(long gid) const;
+  string summaryPath(long gid) const;
+  bool readJson(const string &path, JsonDocument &doc);
+  void write(const string &path, const JsonDocument &doc);
+  void removeFile(const string &path);
+  void saveMeta();
+  std::vector<long> loadHistory();
+  static void summary(JsonObjectConst rec, JsonObject out);
+  void saveRecord(const char *status);
+  void trimHistory();
+  void deleteRecord(long gid);
+  void seedRoster();
+  void remember(const std::vector<string> &names);
+  void forget(const string &name);
+  void saveRoster();
+  long newId();
+  void changed(bool saveNow = false);
+  void settingsChanged() { version++; }
+  void syncTime(JsonVariantConst now);
+  void shiftRecords(double delta);
+
+  struct Err {
+    int code = 0;  // 0: no error
+    string msg;
+  };
+  Err needMatch();
+  Err team(JsonObjectConst body, int &out);
+  Err event(JsonDocument &e);
+  void abandon();
+  Err newMatch(JsonObjectConst body);
+  Err nextGame();
+  Err route(const string &method, const string &path, JsonObjectConst body, JsonObjectConst query, Reply &reply);
+  Reply error(int code, const string &msg);
+  friend struct HistoryBody;
+};
+
+// Team colours: the palette (colors.py)
+bool colorValid(JsonVariantConst v);
+void colorsEffective(JsonVariantConst raw, JsonArray out);
+uint32_t colorAt(JsonVariantConst raw, int team);
+
+}  // namespace app
