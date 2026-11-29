@@ -265,8 +265,8 @@ ol.steps li { margin-bottom: 8px; }
         <input type="checkbox" id="flip"></div>
       <div class="row" style="margin-bottom:12px"><label for="anims" style="flex:3">Scoring animations on the board (a short glow for each point, a bigger one for a game, set or match)</label>
         <input type="checkbox" id="anims"></div>
-      <div class="row" id="captive-row" style="margin-bottom:12px" hidden><label for="captive" style="flex:3">Open the
-        scoreboard by itself when a phone joins its Wi-Fi (on the board's own network)</label>
+      <div class="row" id="captive-row" style="margin-bottom:12px" hidden><label for="captive" style="flex:3">When a
+        phone joins the board's own Wi-Fi, show it a page with the scoreboard's address</label>
         <input type="checkbox" id="captive"></div>
       <div class="row"><label for="speak" style="flex:3">Announce the score on this phone</label>
         <input type="checkbox" id="speak"></div>
@@ -288,12 +288,7 @@ ol.steps li { margin-bottom: 8px; }
     <div class="card">
       <h3 style="margin-top:0">Wi-Fi</h3>
       <p class="small muted" style="margin-top:0" id="net-info"></p>
-      <!-- The fields are made only when Settings opens (wifiFields()). In the iPhone's sign-in window (the
-           captive portal) a password box anywhere on the page counted as a login form, and the window kept
-           scrolling down to it. The password is also a text box shown as dots, not type="password". -->
-      <div id="wifi-fields"></div>
-      <div class="row"><button data-act="wifi">Save</button><button data-act="reboot">Restart board</button></div>
-      <p class="small muted">Changes take effect after a restart. If the network can't be joined, the board starts its own Wi-Fi instead.</p>
+      <div class="row"><button data-act="wifi-open">Change Wi-Fi network…</button><button data-act="reboot">Restart board</button></div>
     </div>
   </section>
 </main>
@@ -323,6 +318,13 @@ ol.steps li { margin-bottom: 8px; }
 <dialog id="dlg-game">
   <div class="dlg-head"><h2 id="gd-title">Game</h2><button data-close>Close</button></div>
   <div class="dlg-body" id="gd-body"></div>
+</dialog>
+
+<!-- WI-FI NETWORK: its fields exist only while this is open (see openWifi). In the iPhone's sign-in window
+     (the captive portal) any text box on the page drew the window to it, and it kept scrolling there. -->
+<dialog id="dlg-wifi">
+  <div class="dlg-head"><h2>Wi-Fi network</h2><button data-close>Cancel</button><button class="primary" data-act="wifi">Save</button></div>
+  <div class="dlg-body" id="wifi-body"></div>
 </dialog>
 
 <div id="toast"></div>
@@ -1066,19 +1068,24 @@ async function exportAll() {
 
 /* ---------------------------------------------------------------- settings */
 
-function wifiFields() {
-  if ($("#ssid")) return;
+let savedSsid = "";  // the network the board joins (from /api/info)
+
+function openWifi() {
+  // The password is a text box shown as dots, not type="password": no login-form handling, no password
+  // manager prompts. The fields are removed again when the window closes.
   const plain = 'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true"';
-  $("#wifi-fields").innerHTML =
+  $("#wifi-body").innerHTML =
     '<div class="field"><label for="ssid">Join network (leave empty to always use the scoreboard\'s own Wi-Fi)</label>' +
-    '<input type="text" id="ssid" ' + plain + '></div>' +
+    '<input type="text" id="ssid" ' + plain + ' value="' + esc(savedSsid) + '"></div>' +
     '<div class="field"><label for="pw">Password</label><input type="text" id="pw" class="masked" ' + plain +
     ' placeholder="Leave empty to keep the saved password"></div>' +
-    '<div class="row field"><label for="wifi-open" style="flex:3">No password (open network)</label><input type="checkbox" id="wifi-open"></div>';
+    '<div class="row field"><label for="wifi-open" style="flex:3">No password (open network)</label><input type="checkbox" id="wifi-open"></div>' +
+    '<p class="small muted">Changes take effect after a restart. If the network can\'t be joined, the board starts its own Wi-Fi instead.</p>';
+  $("#dlg-wifi").showModal();
 }
+$("#dlg-wifi").addEventListener("close", () => { $("#wifi-body").innerHTML = ""; });
 
 async function loadSettings() {
-  wifiFields();
   $("#speak").checked = store("speak") === "1";
   if (S) {
     $("#bright").value = S.brightness; $("#bright-v").textContent = S.brightness + "%";
@@ -1103,7 +1110,7 @@ async function loadSettings() {
     if (info.ip) bits.push("Address <b>http://" + esc(info.ip) + "</b>" + (info.host ? " or <b>http://" + esc(info.host) + "</b>" : ""));
     if (!info.storage) bits.push("Storage is read-only (dev mode)");
     $("#net-info").innerHTML = bits.join("<br>");
-    $("#ssid").value = info.wifi_ssid || "";
+    savedSsid = info.wifi_ssid || "";
   } catch (e) { $("#net-info").textContent = "Couldn't read network info."; }
 }
 
@@ -1229,9 +1236,12 @@ document.addEventListener("click", async e => {
       try {
         const open = $("#wifi-open").checked;
         const r = await api("POST", "/api/wifi", {ssid: $("#ssid").value, password: open ? "" : $("#pw").value, open});
+        savedSsid = $("#ssid").value.trim();
+        $("#dlg-wifi").close();
         toast(r.saved ? "Saved. Restart the board to use it." : "Couldn't save (storage is read-only).");
       } catch (err) { toast(err.message); }
       return;
+    case "wifi-open": return openWifi();
     case "reboot":
       if (!confirm("Restart the scoreboard now? The current game is kept.")) return;
       try { await api("POST", "/api/reboot", {}); } catch (err) { /* it drops the connection */ }

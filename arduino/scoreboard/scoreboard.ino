@@ -111,6 +111,24 @@ static void captiveLoop() {
   if (dnsOn) dns.processNextRequest();
 }
 
+// What the phone's sign-in window shows: a link and the address to open the scoreboard in the phone's own
+// browser (the sign-in window is a small browser of its own: it forgets settings, closes when you switch
+// apps, and on iPhone kept scrolling to text boxes). On iPhone a link there can't open Safari, so the
+// page also says how to get there.
+static const char WELCOME[] = R"(<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Scoreboard</title><style>
+body{font:17px/1.4 -apple-system,system-ui,sans-serif;margin:0;padding:24px 20px;background:#0b0f14;color:#f3f4f6;text-align:center}
+h1{font-size:22px;margin:4px 0 18px}.url{font:700 28px ui-monospace,Menlo,monospace;margin:6px 0 14px;user-select:all}
+a.go{display:block;background:#f3f4f6;color:#0b0f14;border-radius:14px;padding:15px;font-weight:700;text-decoration:none;margin:10px 0}
+button{font:inherit;border:0;border-radius:12px;padding:10px 16px;background:#243040;color:#f3f4f6}
+p{color:#9aa4b2;font-size:15px}.here{color:#9aa4b2;font-size:14px}</style></head><body>
+<h1>Scoreboard</h1><p>You're connected. Open the scoreboard in your browser at</p>
+<div class="url" id="u">http://%IP%</div><button onclick="navigator.clipboard&&navigator.clipboard.writeText('http://%IP%');this.textContent='Copied'">Copy</button>
+<a class="go" href="http://%IP%/" target="_blank">Open in your browser</a>
+<p><b>iPhone:</b> tap <b>Done</b> or <b>Cancel</b> at the top, choose <b>Use Without Internet</b>, then open Safari and go to <b>%IP%</b>.
+(Add it to your Home Screen once and it opens like an app.)</p>
+<p><a class="here" href="http://%IP%/">or use it here instead</a></p></body></html>)";
+
 static bool redirectedToPortal() {
   if (!dnsOn) return false;
   String host = server.hostHeader();
@@ -118,9 +136,12 @@ static bool redirectedToPortal() {
   if (colon >= 0) host = host.substring(0, colon);
   host.toLowerCase();
   if (host.isEmpty() || host == net.ip.c_str() || host == "scoreboard.local" || host == "scoreboard") return false;
-  server.sendHeader("Location", String("http://") + net.ip.c_str() + "/");
+  // Any other site (the phone's internet check included): the welcome page. Not "Success", not 204, so the
+  // phone takes the network for a sign-in page and shows this.
+  String page = WELCOME;
+  page.replace("%IP%", net.ip.c_str());
   server.sendHeader("Cache-Control", "no-store");
-  server.send(302, "text/html", "<a href=\"/\">Scoreboard</a>");
+  server.send(200, "text/html", page);
   return true;
 }
 
