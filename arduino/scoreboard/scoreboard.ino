@@ -8,7 +8,6 @@
 // FS: 1MB)", CPU Speed 150 MHz. (Not faster: at 200 MHz the panel driver clocks data out faster than
 // these panels take it, which shows as static.) Generated files (fonts.h, www.h, src/hidm): arduino/tools/*.py.
 
-#include <Adafruit_Protomatter.h>
 #include <LEAmDNS.h>
 #include <LittleFS.h>
 #include <WebServer.h>
@@ -19,6 +18,7 @@
 #include "display.h"
 #include "json.h"
 #include "lfs_fs.h"
+#include "src/protomatter/Adafruit_Protomatter.h"  // a copy with its refresh interrupt in RAM
 #include "www.h"
 
 // Seengreat RGB Matrix Adapter V3.9 and later: RGB GP2-GP7, address GP8-GP11, clock 13, latch 14, OE 15

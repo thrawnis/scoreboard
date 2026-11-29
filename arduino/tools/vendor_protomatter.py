@@ -1,0 +1,58 @@
+"""Copy Adafruit Protomatter (the HUB75 panel driver) into the sketch (arduino/scoreboard/src/protomatter)
+with its refresh interrupt in RAM.
+
+Protomatter marks its interrupt-time code with IRAM_ATTR so a port can put it in RAM, but on the RP2040/
+RP2350 under Arduino that is defined to nothing, so the refresh runs from flash. With the other core busy
+(Wi-Fi, the web server, drawing) the two cores contend for flash, the interrupt waits for its own code,
+and the refresh timing wobbles: flicker. (CircuitPython builds the same code into RAM.) Here IRAM_ATTR
+puts it in the .time_critical section, which the Pico's start-up copies to RAM, and the RP2040 port's
+interrupt handlers and timer functions get it too.
+
+    python3 arduino/tools/vendor_protomatter.py
+"""
+
+import os
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.expanduser("~/Arduino/libraries/Adafruit_Protomatter/src")
+DEST = os.path.join(HERE, "..", "scoreboard", "src", "protomatter")
+
+
+def patch(path, edits):
+    s = open(path).read()
+    for old, new in edits:
+        if old not in s:
+            sys.exit("%s: %r not found: the library changed, update vendor_protomatter.py" % (path, old))
+        s = s.replace(old, new)
+    open(path, "w").write(s)
+
+
+def main():
+    if not os.path.isdir(SRC):
+        sys.exit("Adafruit Protomatter isn't installed (arduino-cli lib install \"Adafruit Protomatter\")")
+    if os.path.isdir(DEST):
+        shutil.rmtree(DEST)
+    shutil.copytree(SRC, DEST)
+    note = "// Copied from Adafruit Protomatter by arduino/tools/vendor_protomatter.py (interrupt code in RAM)\n"
+    attr = ('#if (defined(ARDUINO_ARCH_RP2040) || defined(PICO_RP2350)) && !defined(IRAM_ATTR)\n'
+            '#define IRAM_ATTR __attribute__((section(".time_critical.protomatter")))  // in RAM\n'
+            '#endif\n')
+    patch(os.path.join(DEST, "arch", "arch.h"), [("#if !defined(IRAM_ATTR)", attr + "#if !defined(IRAM_ATTR)")])
+    s = open(os.path.join(DEST, "arch", "arch.h")).read()
+    open(os.path.join(DEST, "arch", "arch.h"), "w").write(note + attr + s)  # before the per-chip headers
+    patch(os.path.join(DEST, "arch", "rp2040.h"), [
+        ("static void _PM_PWM_ISR(void) {", "IRAM_ATTR static void _PM_PWM_ISR(void) {"),
+        ("static void _PM_timerISR(void) {", "IRAM_ATTR static void _PM_timerISR(void) {"),
+        ("inline void _PM_timerStart(Protomatter_core *core, uint32_t period) {",
+         "IRAM_ATTR inline void _PM_timerStart(Protomatter_core *core, uint32_t period) {"),
+        ("inline uint32_t _PM_timerGetCount(Protomatter_core *core) {",
+         "IRAM_ATTR inline uint32_t _PM_timerGetCount(Protomatter_core *core) {"),
+        ("uint32_t _PM_timerStop(Protomatter_core *core) {", "IRAM_ATTR uint32_t _PM_timerStop(Protomatter_core *core) {"),
+    ])
+    print("vendored", SRC, "->", os.path.normpath(DEST))
+
+
+if __name__ == "__main__":
+    main()
