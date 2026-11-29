@@ -5,7 +5,8 @@
 //   core 1: the panels' refresh interrupt (Adafruit Protomatter), and connecting the clicker
 //
 // Build: board "Raspberry Pi Pico 2W", IP/Bluetooth stack "IPv4 + Bluetooth", Flash Size "4MB (Sketch: 3MB,
-// FS: 1MB)", CPU Speed 200 MHz (a faster panel refresh). Generated files (fonts.h, www.h, src/hidm): arduino/tools/*.py.
+// FS: 1MB)", CPU Speed 150 MHz. (Not faster: at 200 MHz the panel driver clocks data out faster than
+// these panels take it, which shows as static.) Generated files (fonts.h, www.h, src/hidm): arduino/tools/*.py.
 
 #include <Adafruit_Protomatter.h>
 #include <LEAmDNS.h>
