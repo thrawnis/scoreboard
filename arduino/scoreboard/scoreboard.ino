@@ -189,9 +189,13 @@ static void command(String line) {
   if (cmd == "help" || cmd == "?") {
     Serial.println(HELP);
   } else if (cmd == "status") {
-    Serial.printf("%s\nnet %s %s %s  storage=%s  clicker=%s  free RAM %d\n", theApp->watchText().c_str(),
-                  net.mode.c_str(), net.ip.c_str(), net.host.c_str(), theApp->writable ? "ok" : "read-only",
-                  clicker.connected() ? "connected" : "not connected", rp2040.getFreeHeap());
+    static const char *REASONS[] = {"unknown", "power on", "reset pin", "software", "watchdog", "debugger",
+                                    "glitch", "brownout"};
+    int why = (int)rp2040.getResetReason();
+    Serial.printf("%s\nnet %s %s %s  storage=%s  clicker=%s  free RAM %d  up %lus  last restart: %s\n",
+                  theApp->watchText().c_str(), net.mode.c_str(), net.ip.c_str(), net.host.c_str(),
+                  theApp->writable ? "ok" : "read-only", clicker.connected() ? "connected" : "not connected",
+                  rp2040.getFreeHeap(), millis() / 1000, why >= 0 && why < 8 ? REASONS[why] : "?");
   } else if (cmd == "a" || cmd == "b" || cmd == "point" || cmd == "loss" || cmd == "u") {
     apiPrint("POST", cmd == "u" ? "/api/w/undo" : ("/api/w/" + std::string(cmd.c_str())), "");
   } else if (cmd == "api") {
