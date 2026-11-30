@@ -5,6 +5,8 @@ saved-file formats), rewritten in C++ for the Arduino core for the Pico 2 W, whi
 can't do on this board: a **Bluetooth clicker**, and much more RAM (about 355 KB free while running,
 against about 115 KB).
 
+The hardware (parts list, wiring, power) is in the main [README](../README.md#hardware).
+
 ## What's where
 
 | File | What it does | Ported from |

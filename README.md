@@ -14,10 +14,42 @@ web app for scoring and settings. It makes its own Wi-Fi network, or joins yours
 
 ## Hardware
 
-- Raspberry Pi Pico 2 W (CircuitPython 9.2.4)
-- Seengreat RGB matrix adapter (revision V3.9 and later pinout; V3.8 is in `code.py` too)
-- Two Adafruit 64x32 RGB LED matrix panels, 4 mm pitch (product 2278), stacked into 64x64 and chained
-- Pins (V3.9 adapter): RGB GP2-GP7, address GP8-GP11, clock GP13, latch GP14, output enable GP15
+### Inventory
+
+| Item | Qty | Details | What it's for |
+| --- | --- | --- | --- |
+| Raspberry Pi Pico 2 W | 1 | RP2350 (two Cortex-M33 cores, run at 150 MHz), 520 KB RAM, 4 MB flash, Infineon CYW43439 radio (2.4 GHz Wi-Fi, Bluetooth 5.2 LE), Micro-USB. With pin headers, to plug into the adapter. | The scoreboard's computer: runs the Arduino firmware (`arduino/`) or CircuitPython 9.2.4 (this folder), the Wi-Fi network, the web app and the Bluetooth clickers. |
+| Seengreat RGB Matrix Adapter Board for Raspberry Pi Pico | 1 | Revision V3.9 or later (V3.8's pinout is in `code.py` too). The Pico plugs into it; a 16-pin HUB75 socket for the panels' ribbon cable. | Connects the Pico's pins to the LED panels' HUB75 input. |
+| Adafruit 64x32 RGB LED matrix panel, 4 mm pitch | 2 | Adafruit product 2278: 64x32 LEDs, 256 x 128 mm, HUB75, 1/16 scan, 5 V. Each comes with a HUB75 ribbon cable and a power lead. | Stacked one above the other into a 64x64 board, 256 x 256 mm, and chained together. |
+| HUB75 ribbon cables (16-pin IDC) | 2 | Supplied with the panels. | Adapter to the bottom panel's input; the bottom panel's output to the top panel's input. |
+| Panel power leads | 2 | Supplied with the panels (5 V to each panel's power socket). | Power to each panel. |
+| USB power bank | 1 | Any USB power bank with a 5 V output; one with a 3 A port and 10,000 mAh or more gives headroom. Generic, no particular model. | Powers everything: the Pico and both panels. Adafruit rates a panel at up to about 4 A at full white, but the scoreboard lights only a small part of the LEDs, at the brightness set in Settings, and dims itself after 10 idle minutes. |
+| USB cables | as needed | Generic. A **data** cable (Micro-USB to the Pico) for flashing; charge-only cables don't carry data. | Power from the bank; flashing firmware and the serial console from a computer. |
+| Custom 3D-printed case | 1 | Made for this build. Its frame covers the outermost row of LEDs all round, so the layouts leave that edge dark (see "Case edge" below). | Holds the panels, the Pico and the adapter. |
+| Bluetooth LE clickers: "AB Shutter3" camera remote | 2 (up to 4) | Generic two-button Bluetooth LE remote (shows as "AB Shutter3"), sold as a phone-camera shutter remote; runs on a coin cell (usually a CR2032). Both buttons send the same key. Any small Bluetooth LE keyboard or remote that advertises the HID service also works. | Scoring from the court with the Arduino firmware: press for the serving team, double press for the receiving team, hold to undo (see `arduino/README.md`). CircuitPython can't use the Pico's Bluetooth, so the clickers need the Arduino firmware. |
+| A phone or tablet | 1 or more | Any with a web browser and Wi-Fi. | Starting matches, scoring, settings and history, through the web app. |
+
+### Software used
+
+| What | Version | Used for |
+| --- | --- | --- |
+| Arduino core for RP2040/RP2350 (Earle Philhower), with `arduino-cli` | 6.4.0 | Building the Arduino firmware. It's built for the Pico 2 W at 150 MHz with "IPv4 + Bluetooth" (see `arduino/README.md`); don't overclock, as 200 MHz garbled the panels. |
+| Adafruit Protomatter (the panel driver), Adafruit GFX Library, ArduinoJson 7 | latest at the time of writing | Arduino libraries the firmware uses. Protomatter is copied into the sketch and patched (`arduino/tools/vendor_protomatter.py`). |
+| BTstack (in the Arduino core) | the core's | Bluetooth LE; rebuilt with room for 4 clickers (`arduino/tools/btstack_pools.py`). |
+| CircuitPython | 9.2.4 | The original version in this folder (optional). |
+
+### Wiring
+
+The Pico plugs into the Seengreat adapter, so there's nothing to wire by hand. The adapter connects these
+Pico pins to the panels (V3.9 and later):
+
+| Signal | Pico pins |
+| --- | --- |
+| Colour data (R1, G1, B1, R2, G2, B2) | GP2-GP7 |
+| Row address (A, B, C, D) | GP8-GP11 |
+| Clock | GP13 |
+| Latch | GP14 |
+| Output enable | GP15 |
 
 The Pico's ribbon cable goes to the **bottom** screen, so the frame buffer's first 32 rows (team A) show
 on the bottom screen and the next 32 (team B) on the top. The layouts are drawn for that. If you rewire or
