@@ -84,6 +84,15 @@ void Display::message(Canvas &cv, const std::string &top, const std::string &bot
 }
 
 void Display::render(app::App &app, const NetInfo &net, double mono, Canvas &cv) {
+  frame(app, net, mono, cv);
+  // The clicker is connected: a dim blue dot in the bottom-right corner, inside the case's edge (when that
+  // pixel is free: full-width text such as SIDE OUT uses it)
+  cv.ox = cv.oy = 0;
+  const int x = 62, y = 30;  // the frame's row 30 shows as the board's second-to-last row
+  if (app.clickerOn && mono >= testUntil && cv.px[y * Canvas::W + x] == 0) cv.set(x, y, scale(0x0030C0, pct));
+}
+
+void Display::frame(app::App &app, const NetInfo &net, double mono, Canvas &cv) {
   cv.clear();
   cv.ox = cv.oy = 0;
   monoNow = mono;
@@ -91,6 +100,24 @@ void Display::render(app::App &app, const NetInfo &net, double mono, Canvas &cv)
   pct = meta["brightness"].is<int>() ? meta["brightness"].as<int>() : 100;
   if (mono < testUntil) {  // troubleshooting: one colour on every pixel
     cv.fill(0, 0, 64, 64, scale(testColor, pct));
+    return;
+  }
+  // Idle: dimmed to a quarter of the brightness until something happens (saves the power bank)
+  if (app.version != lastVersion || app.poke != lastPoke || (app.match && app.match->game->isRunning()) ||
+      lastVersion < 0) {
+    lastVersion = app.version;
+    lastPoke = app.poke;
+    lastActive = mono;
+  }
+  dimmed = mono - lastActive > IDLE_DIM_SECS;
+  if (dimmed) pct = std::max(5, pct / 4);
+  // A note from the clicker (UNDO, REMATCH, GAME 2...): a moment, full screen, before anything else
+  if (app.note.n != notedN) {
+    notedN = app.note.n;
+    noteUntil = mono + 1.2;
+  }
+  if (mono < noteUntil) {
+    message(cv, app.note.top, app.note.bottom, "", "", 0xFFFFFF, 0xFFFFFF);
     return;
   }
   courtMode = meta["court"].is<const char *>() ? meta["court"].as<const char *>() : "over";
@@ -163,6 +190,7 @@ void Display::render(app::App &app, const NetInfo &net, double mono, Canvas &cv)
     message(cv, "SWITCH", "ENDS", "", "", ALERT, blink ? ALERT : 0x806000);
     return;
   }
+  matchWinner = m->matchOver() ? m->matchWinner() : -1;
   JsonDocument vd;
   double now = app.clock();
   m->view(now, vd.to<JsonObject>());
@@ -182,8 +210,18 @@ std::string Display::centerText(JsonObjectConst v, double now, int second, bool 
   // instead of the timer; right after a side-out (or the second server's turn) that is said instead.
   if (v["over"].as<bool>()) {
     color = 0xFFFFFF;
-    // the match is over: MATCH / OVER, two seconds each (a clicker press then starts a rematch)
-    if (v["match_over"].as<bool>()) return (long)(mono / 2) % 2 ? "OVER" : "MATCH";
+    // the match is over: MATCH, OVER, the winner's name, WINS (1.5 s each; a tie leaves out the winner).
+    // A clicker press then starts a rematch.
+    if (v["match_over"].as<bool>()) {
+      int phase = (int)((long)(mono / 1.5) % (matchWinner >= 0 ? 4 : 2));
+      if (phase == 2) {
+        color = team[matchWinner];
+        std::string name = jstr(v["names"][matchWinner]);  // "TEAM B" when it fits, else "B"
+        size_t room = wide ? 8 : 5;
+        return pyval::upper(head(name.size() <= room ? name : shortName(name), room));
+      }
+      return phase == 0 ? "MATCH" : phase == 1 ? "OVER" : "WINS";
+    }
     return jstr(v["unit"]);
   }
   if (!noticeText.empty() && mono < noticeUntil) {
@@ -472,6 +510,11 @@ void Display::timed(Canvas &cv, JsonObjectConst v, bool blink) {
     ctext = "FINAL";
     ccolor = 0xFFFFFF;
     ptext = " ";
+    if (matchWinner >= 0 && (long)(monoNow / 1.5) % 2) {  // FINAL, then the winner's name and WINS
+      ctext = pyval::upper(head(shortName(jstr(v["names"][matchWinner])), NAME_CHARS));
+      ccolor = team[matchWinner];
+      ptext = "WINS";
+    }
   } else {
     ccolor = clock["running"].as<bool>() ? (clock["low"].as<bool>() ? 0xFF2000 : 0xFFFFFF) : ALERT;  // stopped
     ctext = jstr(clock["text"]);

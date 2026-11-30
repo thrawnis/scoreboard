@@ -99,7 +99,20 @@ class App {
   string clickerAction(const char *pattern);  // what "single", "double" or "long" does (Settings)
   // A clicker press (other than undo) once a game is over: the next game, or once the match is over, a new
   // match with the same sport, settings and players (changing them is in the web app). True if it did.
-  bool clickerContinue();
+  // What clickerContinue() did, for the board to say: "REMATCH", "GAME 2"..., or "" (nothing)
+  string clickerContinue();
+  // A short full-screen note on the board (the clicker's undo, rematch, next game), and "something
+  // happened" for the idle dimming (a clicker press). Neither is part of the API (C++ version only).
+  struct Note {
+    int n = 0;
+    string top, bottom;
+  } note;
+  int poke = 0;
+  void boardNote(const string &top, const string &bottom = "") {
+    note.n++;
+    note.top = top;
+    note.bottom = bottom;
+  }
   // Open the app by itself when a phone joins the board's own Wi-Fi (a captive portal): on unless turned off
   bool captive() { return meta["captive"].isNull() ? true : meta["captive"].as<bool>(); }
 

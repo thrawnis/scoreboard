@@ -153,6 +153,10 @@ def main():
                        ("api", "/api/clock", {"action": "start"}), ("wait", 5), ("frame",)])
     scenario("volley", [("api", "/api/match", {"cfg": {"sport": "volleyball", "variant": "beach"}, "teams": T2}),
                         ("wait", 3), ("frame",), ("api", "/api/rally", {"team": 1}), ("wait", 0.1), ("frame",)])
+    # the end of a match: MATCH, OVER, the winner's name, WINS (1.5 s each), after the match animation
+    scenario("match_over", [("api", "/api/match", {"cfg": {"sport": "pickleball", "scoring": "rally", "points": 11},
+                                                   "teams": T2}), ("wait", 3)] +
+             [("api", "/api/rally", {"team": 1})] * 11 + [("wait", 3)] + [("frame",), ("wait", 1.5)] * 4)
     for p in problems:
         print("PROBLEM:", p)
     print("%d problems" % len(problems))

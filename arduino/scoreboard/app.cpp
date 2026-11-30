@@ -593,15 +593,18 @@ App::Err App::newMatch(JsonObjectConst body) {
   return {};
 }
 
-bool App::clickerContinue() {
-  if (!match || !match->game->over()) return false;
-  if (!match->matchOver()) return nextGame().code == 0;
+string App::clickerContinue() {
+  if (!match || !match->game->over()) return "";
+  if (!match->matchOver()) {
+    if (nextGame().code) return "";
+    return pyval::upper(match->game->unit()) + " " + std::to_string(match->cur()["n"].as<int>());
+  }
   // A rematch: the same sport, settings and players; the first team serves first, as in a new match.
   JsonDocument body;
   body["cfg"] = match->d["cfg"];
   body["teams"] = match->d["teams"];
   body["first_serving"] = 0;
-  return newMatch(body.as<JsonObjectConst>()).code == 0;
+  return newMatch(body.as<JsonObjectConst>()).code ? "" : "REMATCH";
 }
 
 App::Err App::nextGame() {

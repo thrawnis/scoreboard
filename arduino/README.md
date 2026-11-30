@@ -54,8 +54,16 @@ The AB Shutter3's two buttons send the same key, so presses are told apart by pa
 (Settings > Bluetooth clicker), by default: a point for the remote's team, a point for the other team, and
 undo. A single press is applied 0.4 s after the release, once it's clear it wasn't a double press.
 Once a game is over, the next press (other than undo) starts the next game; once the match is over (the
-board alternates MATCH and OVER), a rematch with the same sport, settings and players. To change the
-players, start a new match in the web app.
+board cycles MATCH, OVER, the winner's name and WINS), a rematch with the same sport, settings and
+players. To change the players, start a new match in the web app. The board says what a press did when
+the score alone doesn't: UNDO, REMATCH, GAME 2, or NO MATCH. While the clicker is connected, a dim blue
+dot shows in the bottom-right corner.
+
+## Dimming when idle
+
+After 10 minutes with nothing happening (no score, setting or clicker press, and no game clock running),
+the board dims to a quarter of its brightness (at least 5%). The next change or clicker press brightens
+it again (and the press still counts).
 
 ## A page when a phone joins (captive portal)
 

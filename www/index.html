@@ -161,6 +161,23 @@ ol.steps li { margin-bottom: 8px; }
 .swrow > span { min-width: 58px; font-weight: 700; }
 #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; max-width: 90vw; z-index: 50; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.show { opacity: 1; }
+/* court-side mode: the phone as a two-button remote, full screen */
+#cs { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 8px) 10px calc(env(safe-area-inset-bottom) + 10px); }
+#cs .cs-top { display: flex; align-items: center; gap: 8px; }
+#cs .cs-call { flex: 1; text-align: center; font-size: 26px; font-weight: 800; }
+#cs .cs-team { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px;
+  border-radius: 18px; background: var(--c); color: var(--on, #fff); padding: 8px; min-height: 0; }
+#cs .cs-team .n { font-size: 20px; font-weight: 700; }
+#cs .cs-team .s { font-size: 88px; font-weight: 800; line-height: 1; }
+#cs .cs-team small { font-size: 14px; opacity: .9; }
+#cs .cs-team:active { filter: brightness(1.15); }
+#cs .cs-pts { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 8px; }
+#cs .cs-pts button { background: var(--c); color: var(--on, #fff); font-size: 30px; font-weight: 800; }
+#cs .cs-head { display: flex; justify-content: space-between; font-weight: 700; color: var(--c); font-size: 20px; padding: 0 4px; }
+#cs .cs-undo { min-height: 56px; font-size: 18px; }
+#cs .cs-over { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; gap: 12px; }
+#cs .cs-over .big { font-size: 26px; font-weight: 800; }
 /* "i": a tap shows the longer explanation (data-i names the element) */
 button.i { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 0;
   padding: 0; margin-left: 5px; border-radius: 50%; flex: none !important; vertical-align: middle;
@@ -238,6 +255,7 @@ button.i.on { background: var(--ink); color: var(--bg); }
         <button class="undo" data-act="undo" id="undo">Undo<small id="undo-l">Nothing to undo</small></button>
         <button data-act="adjust">Correct score</button>
         <button data-act="newmatch">New match</button>
+        <button data-act="cs-open" id="cs-open" style="grid-column:1 / -1">Court-side mode (big buttons)</button>
       </div>
     </div>
   </section>
@@ -331,6 +349,13 @@ button.i.on { background: var(--ink); color: var(--bg); }
   <div class="dlg-head"><h2>Wi-Fi network</h2><button data-close>Cancel</button><button class="primary" data-act="wifi">Save</button></div>
   <div class="dlg-body" id="wifi-body"></div>
 </dialog>
+
+<!-- COURT-SIDE MODE: the score as two big buttons and Undo, full screen, the screen kept on (see csOpen) -->
+<div id="cs" hidden>
+  <div class="cs-top"><button data-act="cs-close">Exit</button><div class="cs-call num" id="cs-call"></div></div>
+  <div id="cs-body" style="flex:1;display:flex;flex-direction:column;gap:8px;min-height:0"></div>
+  <button class="cs-undo" data-act="undo" id="cs-undo">Undo</button>
+</div>
 
 <div id="toast"></div>
 
@@ -491,8 +516,10 @@ function fmtDur(s) {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
 }
-function fmtTime(t) { return new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"}); }
-function fmtDate(t) { return new Date(t * 1000).toLocaleString([], {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); }
+// Before any phone set the board's clock (the board has no clock battery), times start in 2000: unknown
+const known = t => t >= 1.6e9;
+function fmtTime(t) { if (!known(t)) return ""; return new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"}); }
+function fmtDate(t) { if (!known(t)) return "Date unknown"; return new Date(t * 1000).toLocaleString([], {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); }
 
 async function api(method, path, body) {
   const opts = {method, headers: {}};
@@ -536,7 +563,85 @@ async function act(path, body, withVersion = true) {
   finally { busy = false; renderBusy(); }
 }
 
-function renderBusy() { $$("#view-score button").forEach(b => b.disabled = busy || b.dataset.off === "1"); }
+function renderBusy() { $$("#view-score button, #cs-body button, #cs-undo").forEach(b => b.disabled = busy || b.dataset.off === "1"); }
+
+/* ---------------------------------------------------------------- court-side mode */
+
+// Two teams only (the score view's team cards otherwise)
+const csFits = m => m && m.teams.length === 2 && m.game.layout !== "timed";
+
+function renderCourtside() {
+  const m = S && S.match;
+  $("#cs-open").hidden = !csFits(m);
+  if ($("#cs").hidden) return;
+  if (!csFits(m)) return csClose();
+  const g = m.game, T = m.teams;
+  $("#cs-call").textContent = g.call;
+  $("#cs-undo").textContent = g.undo ? "Undo · " + g.undo : "Undo";
+  $("#cs-undo").dataset.off = g.undo ? "0" : "1";
+  if (g.over) {  // the score view's own match-over card: next game, rematch, new match
+    $("#cs-body").innerHTML = '<div class="cs-over">' + $("#over").innerHTML + "</div>";
+    return;
+  }
+  $("#cs-body").innerHTML = [0, 1].map(t => {
+    const name = esc(T[t].name) + (g.serving === t ? " · serving" : "");
+    if (g.buttons)  // points by value (+1, +2, +3...)
+      return '<div class="c' + t + '" style="flex:1;display:flex;flex-direction:column;gap:6px;min-height:0">' +
+        '<div class="cs-head"><span>' + name + '</span><span class="num">' + esc(g.big[t]) + "</span></div>" +
+        '<div class="cs-pts">' + g.buttons.map(n => '<button data-act="pts" data-team="' + t + '" data-n="' + n + '">+' + n + "</button>").join("") + "</div></div>";
+    const e = g.effect[t];
+    return '<button class="cs-team c' + t + '" data-act="rally" data-team="' + t + '"' + (e ? "" : ' data-off="1"') + ">" +
+      '<span class="n">' + name + '</span><span class="s num">' + esc(g.big[t]) + "</span><small>" + esc(e || "") + "</small></button>";
+  }).join("");
+}
+
+// Keep the screen on while it's open. The Wake Lock API needs https, which the board can't offer, so on
+// a phone the fallback is a tiny silent video playing in a loop (what phones keep the screen on for).
+let wakeLock = null, wakeVideo = null;
+async function keepAwake(on) {
+  if (!on) {
+    if (wakeLock) wakeLock.release().catch(() => {});
+    wakeLock = null;
+    if (wakeVideo) { wakeVideo.pause(); wakeVideo.remove(); wakeVideo = null; }
+    return;
+  }
+  try {
+    if (navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); return; }
+  } catch (e) { /* fall back to the video */ }
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 2;
+    const cx = cv.getContext("2d");
+    const v = document.createElement("video");
+    Object.assign(v, {muted: true, loop: true, playsInline: true});
+    v.setAttribute("playsinline", "");
+    v.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+    let flip = 0;
+    const draw = setInterval(() => { cx.fillStyle = (flip ^= 1) ? "#000" : "#010101"; cx.fillRect(0, 0, 2, 2); }, 200);
+    v.srcObject = cv.captureStream(5);
+    document.body.appendChild(v);
+    v.addEventListener("emptied", () => clearInterval(draw));
+    wakeVideo = v;
+    await v.play();
+  } catch (e) { /* not supported: the phone's own Auto-Lock applies */ }
+}
+// Phones release a wake lock when the page is hidden: take it again on coming back
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("#cs").hidden) { keepAwake(false); keepAwake(true); }
+});
+
+function csOpen() {
+  $("#cs").hidden = false;
+  document.documentElement.style.overflow = "hidden";
+  keepAwake(true);
+  renderCourtside();
+  renderBusy();
+}
+function csClose() {
+  $("#cs").hidden = true;
+  document.documentElement.style.overflow = "";
+  keepAwake(false);
+}
 
 async function poll() {
   try {
@@ -611,7 +716,7 @@ function render() {
   const m = S && S.match;
   $("#nomatch").hidden = !!m;
   $("#live").hidden = !m;
-  if (!m) { $("#title").textContent = "Scoreboard"; renderBusy(); return; }
+  if (!m) { $("#title").textContent = "Scoreboard"; if (!$("#cs").hidden) csClose(); renderBusy(); return; }
   const g = m.game, c = m.cfg, T = m.teams, sp = sportOf(c);
   const doubles = playersFor(c) === 2;
   const meta = [emojiOf(c) + " " + nameOf(c)];
@@ -712,6 +817,7 @@ function render() {
 function finishRender(g) {
   $("#undo-l").textContent = g.undo || "Nothing to undo";
   $("#undo").dataset.off = g.undo ? "0" : "1";
+  renderCourtside();
   renderBusy();
   tick();
 }
@@ -1224,6 +1330,8 @@ document.addEventListener("click", async e => {
     }
     case "undo": return act("/api/undo");
     case "nextgame": return act("/api/next_game");
+    case "cs-open": return csOpen();
+    case "cs-close": return csClose();
     case "pos": {
       const g = S.match.game;
       const right = g.right.slice();

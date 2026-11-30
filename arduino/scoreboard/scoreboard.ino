@@ -310,13 +310,25 @@ static void apiPrint(const char *method, const std::string &path, const std::str
 }
 
 // A clicker press pattern ("single", "double", "long"): do what Settings says.
+// The board says what happened when it isn't plain from the score: UNDO, REMATCH, GAME 2, NO MATCH.
 static void clickerPress(const char *pattern) {
+  theApp->poke++;  // wakes a board dimmed for being idle
   std::string action = theApp->clickerAction(pattern);
   if (action == "none") return;
-  if (action != "undo" && theApp->clickerContinue()) return;  // game or match over: carry on
+  if (action != "undo") {
+    std::string did = theApp->clickerContinue();  // game or match over: carry on
+    if (!did.empty()) {
+      theApp->boardNote(did);
+      return;
+    }
+  }
   JsonDocument q;
   q.to<JsonObject>();
-  theApp->handle("POST", "/api/w/" + action, q.as<JsonObjectConst>(), "");
+  app::Reply r = theApp->handle("POST", "/api/w/" + action, q.as<JsonObjectConst>(), "");
+  if (r.code == 200 && action == "undo")
+    theApp->boardNote("UNDO");
+  else if (r.code != 200 && !theApp->match)
+    theApp->boardNote("NO", "MATCH");
 }
 
 static void command(String line) {

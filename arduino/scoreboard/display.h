@@ -23,6 +23,9 @@ class Display {
   explicit Display(int pct = 100) : pct(pct) {}
   // Draw the frame for this moment. `mono` is a monotonic clock in seconds.
   void render(app::App &app, const NetInfo &net, double mono, Canvas &cv);
+  // Dimmed after this long with nothing happening (no score, setting or clicker press; no running clock)
+  static constexpr double IDLE_DIM_SECS = 600;
+  bool dimmed = false;
   // A full-screen message (start-up): two lines in the 7x14 font, two in 6x10
   void message(Canvas &cv, const std::string &top, const std::string &bottom, const std::string &smallTop,
                const std::string &small, uint32_t topColor, uint32_t bottomColor);
@@ -47,6 +50,13 @@ class Display {
   std::string noticeText;
   int noticeTeam = -1;
   double noticeUntil = 0;
+  int notedN = 0;  // the app's board notes already shown
+  double noteUntil = 0;
+  long lastVersion = -1;
+  int lastPoke = 0;
+  double lastActive = 0;
+  int matchWinner = -1;  // once the match is over: the winning team (-1: a tie)
+  void frame(app::App &app, const NetInfo &net, double mono, Canvas &cv);
   long splashMatch = -1;
   double splashUntil = 0;
   uint32_t testColor = 0;
