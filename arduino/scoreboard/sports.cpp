@@ -56,28 +56,28 @@ static void defaultCfg(const string &sport, JsonObject out) {
     out["points"] = 11;
     out["win_by"] = 2;
     out["games"] = 1;
-    out["switch_ends"] = true;
+    out["switch_ends"] = false;
   } else if (sport == "tennis") {
     out["mode"] = "singles";
     out["games"] = 3;
     out["set_games"] = 6;
     out["no_ad"] = false;
     out["final_tb"] = false;
-    out["switch_ends"] = true;
+    out["switch_ends"] = false;
   } else if (sport == "badminton") {
     out["mode"] = "singles";
     out["points"] = 21;
     out["games"] = 3;
-    out["switch_ends"] = true;
+    out["switch_ends"] = false;
   } else if (sport == "pingpong") {
     out["mode"] = "singles";
     out["points"] = 11;
     out["games"] = 3;
-    out["switch_ends"] = true;
+    out["switch_ends"] = false;
   } else if (sport == "volleyball") {
     out["variant"] = "indoor";
     out["games"] = 5;
-    out["switch_ends"] = true;
+    out["switch_ends"] = false;
   } else if (sport == "racquetball") {
     out["mode"] = "singles";
     out["games"] = 3;

@@ -19,11 +19,11 @@ SPORTS = ("pickleball", "tennis", "badminton", "pingpong", "volleyball", "racque
           "foosball", "airhockey", "shuffleboard", "timed")
 
 DEFAULTS = {
-    "pickleball": {"mode": "doubles", "scoring": "sideout", "points": 11, "win_by": 2, "games": 1, "switch_ends": True},
-    "tennis": {"mode": "singles", "games": 3, "set_games": 6, "no_ad": False, "final_tb": False, "switch_ends": True},
-    "badminton": {"mode": "singles", "points": 21, "games": 3, "switch_ends": True},
-    "pingpong": {"mode": "singles", "points": 11, "games": 3, "switch_ends": True},
-    "volleyball": {"variant": "indoor", "games": 5, "switch_ends": True},
+    "pickleball": {"mode": "doubles", "scoring": "sideout", "points": 11, "win_by": 2, "games": 1, "switch_ends": False},
+    "tennis": {"mode": "singles", "games": 3, "set_games": 6, "no_ad": False, "final_tb": False, "switch_ends": False},
+    "badminton": {"mode": "singles", "points": 21, "games": 3, "switch_ends": False},
+    "pingpong": {"mode": "singles", "points": 11, "games": 3, "switch_ends": False},
+    "volleyball": {"variant": "indoor", "games": 5, "switch_ends": False},
     "racquetball": {"mode": "singles", "games": 3},
     "foosball": {"mode": "doubles", "points": 5, "win_by": 1, "games": 3},
     "airhockey": {"mode": "singles", "points": 7, "win_by": 1, "games": 1},

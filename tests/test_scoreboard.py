@@ -121,7 +121,7 @@ class PickleballRules(Board):
 
 
     def test_switch_ends_reminder_goes_when_its_point_is_undone(self):
-        self.start({"sport": "pickleball", "mode": "singles"}, [{"name": "A", "players": ["AL"]}, {"name": "B", "players": ["CY"]}])
+        self.start({"sport": "pickleball", "mode": "singles", "switch_ends": True}, [{"name": "A", "players": ["AL"]}, {"name": "B", "players": ["CY"]}])
         for _ in range(6):  # 6-0: half way to 11
             self.rally(0)
         self.assertEqual(self.app.alert["k"], "switch")
@@ -145,8 +145,14 @@ class SwitchEnds(Board):
             for _ in range(4):
                 self.rally(t)
 
+    def test_off_unless_asked_for(self):
+        self.start({"sport": "pickleball", "mode": "singles"}, SINGLES)
+        for _ in range(6):  # 6-0: half way to 11, but the reminder is off by default
+            self.rally(0)
+        self.assertIsNone(self.app.alert)
+
     def test_tennis_set_ending_on_an_odd_game(self):
-        self.start({"sport": "tennis", "games": 3}, SINGLES)
+        self.start({"sport": "tennis", "games": 3, "switch_ends": True}, SINGLES)
         self.games([0, 1, 0, 1, 0, 1, 0, 0])  # 5-3
         self.app.alert = None
         self.games([0])  # 6-3: the set's 9th game
@@ -156,7 +162,7 @@ class SwitchEnds(Board):
         self.assertEqual(self.app.alert["k"], "switch")  # still shown while set 2 starts
 
     def test_tennis_set_ending_on_an_even_game_then_first_game_of_next_set(self):
-        self.start({"sport": "tennis", "games": 3}, SINGLES)
+        self.start({"sport": "tennis", "games": 3, "switch_ends": True}, SINGLES)
         self.games([0, 1, 0, 1, 0, 1, 0, 1, 0])  # 5-4
         self.app.alert = None
         self.games([0])  # 6-4: 10 games, no change of ends yet
@@ -166,7 +172,7 @@ class SwitchEnds(Board):
         self.assertEqual(self.app.alert["k"], "switch")
 
     def test_tennis_tiebreak_set(self):
-        self.start({"sport": "tennis", "games": 3}, SINGLES)
+        self.start({"sport": "tennis", "games": 3, "switch_ends": True}, SINGLES)
         self.games([0, 1] * 6)  # 6-6
         for _ in range(7):
             self.rally(0)
@@ -174,7 +180,7 @@ class SwitchEnds(Board):
         self.assertEqual(self.app.alert["k"], "switch")  # game 13
 
     def test_no_reminder_when_the_match_is_over(self):
-        self.start({"sport": "tennis", "games": 1}, SINGLES)
+        self.start({"sport": "tennis", "games": 1, "switch_ends": True}, SINGLES)
         self.games([0, 1, 0, 1, 0, 1, 0, 0])  # 5-3
         self.app.alert = None
         self.games([0])  # 6-3 wins the match
@@ -182,11 +188,11 @@ class SwitchEnds(Board):
         self.assertIsNone(self.app.alert)
 
     def test_indoor_volleyball_only_in_the_deciding_set(self):
-        self.start({"sport": "volleyball", "variant": "indoor", "games": 1}, SINGLES)
+        self.start({"sport": "volleyball", "variant": "indoor", "games": 1, "switch_ends": True}, SINGLES)
         for _ in range(8):
             self.rally(0)
         self.assertIsNone(self.app.alert)  # a single set to 25: no change at 8
-        self.start({"sport": "volleyball", "variant": "indoor", "games": 3}, SINGLES)
+        self.start({"sport": "volleyball", "variant": "indoor", "games": 3, "switch_ends": True}, SINGLES)
         m = self.app.match
         for t in (0, 1):  # one set each: the third decides
             for _ in range(25):

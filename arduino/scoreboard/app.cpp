@@ -582,6 +582,10 @@ App::Err App::newMatch(JsonObjectConst body) {
     if (s == "1" || s == "b" || s == "B") first = 1;
   }
   match = Match::create(matchId, gameId, body["cfg"], body["teams"], first, clock());
+  // Each sport's settings as last played, for the new-match form to start from (C++ version only)
+  string sport = match->d["cfg"]["sport"] | "pickleball";
+  meta["last_cfg"][sport] = match->d["cfg"];
+  saveMeta();
   alert.on = false;
   changed(true);
   // From the match's cleaned teams (upper-case, placeholders like P1 already filled in), not the raw
@@ -663,6 +667,7 @@ void App::buildState(JsonObject out) {
     o["connected"] = c.up;
   }
   out["captive"] = captive();
+  out["last_cfg"] = meta["last_cfg"];  // each sport's settings as last played (null before any match)
   out["v"] = version;
   out["now"] = now;
   out["synced"] = synced;

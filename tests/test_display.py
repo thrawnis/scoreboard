@@ -133,7 +133,7 @@ class Screens(unittest.TestCase):
         self.assertIs(self.shown(), p.court_group)
 
     def test_game_animation_comes_before_switch_ends(self):
-        self.start({"sport": "tennis", "mode": "singles"}, players=(("AL",), ("CY",)))
+        self.start({"sport": "tennis", "mode": "singles", "switch_ends": True}, players=(("AL",), ("CY",)))
         for _ in range(4):  # the first game: players change ends after it
             self.api("/api/rally", {"team": 0})
         seen = []
@@ -206,7 +206,7 @@ class Screens(unittest.TestCase):
         self.assertEqual(len(colours), 2)  # flashes between the team colour and white
 
     def test_switch_ends_message(self):
-        self.start({"sport": "pickleball", "mode": "singles"}, players=(("AL",), ("CY",)))
+        self.start({"sport": "pickleball", "mode": "singles", "switch_ends": True}, players=(("AL",), ("CY",)))
         for _ in range(6):  # 6-0: half way to 11 in the only game
             self.api("/api/rally", {"team": 0})
         self.run_for(3)
