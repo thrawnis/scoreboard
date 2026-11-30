@@ -11,8 +11,8 @@
 // Bluetooth library is rebuilt with room for MAX devices (arduino/tools/btstack_pools.py).
 //
 // The AB Shutter3's two buttons send the same key, so presses are told apart by pattern, per clicker: a
-// single press, a double press (two within DOUBLE_MS) and a long press (held LONG_MS). Each does what
-// Settings says (App::clickerAction), through the same actions as the /api/w/ shortcuts.
+// single press, a double press (two within DOUBLE_MS) and a long press (held LONG_MS): a point for the
+// serving team, for the receiving team, and undo (App::clickerAction, fixed), through the /api/w/ actions.
 #pragma once
 
 #include <stdint.h>
@@ -32,7 +32,8 @@ class Clicker {
   int known() const;
   bool pairing() const { return pairUntil != 0; }
   void pair();    // listen for another clicker for PAIR_MS
-  void forget();  // forget every clicker (the next one heard is paired)
+  void forget();       // forget every clicker (the next one heard is paired)
+  void forget(int i);  // forget the clicker in slot i
 
   // (the Bluetooth callbacks; `i` is the clicker's slot)
   struct Remote {

@@ -630,14 +630,22 @@ int App::remoteTeam() {
 }
 
 string App::clickerAction(const char *pattern) {
-  // What a clicker press pattern does: an /api/w/ action ("point", "loss", "a", "b", "undo", "clock") or
-  // "none". Defaults: one press for the remote's team, two for the other team, a long press undoes.
-  JsonVariantConst v = meta["clicker"][pattern];
-  if (v.is<const char *>()) return v.as<const char *>();
-  if (!strcmp(pattern, "single")) return "point";
-  if (!strcmp(pattern, "double")) return "loss";
+  // What a clicker press pattern does (fixed): one press, a point for the serving team; a double press, for
+  // the receiving team; holding the button undoes.
+  if (!strcmp(pattern, "single")) return "serving";
+  if (!strcmp(pattern, "double")) return "receiving";
   if (!strcmp(pattern, "long")) return "undo";
   return "none";
+}
+
+string App::clickerEndpoint(const string &action) {
+  // "serving" / "receiving" as the team's /api/w/ action ("a" or "b") for the game as it stands. Games
+  // without a serve (the timed ones) use the remote's team as the "serving" one.
+  if (action != "serving" && action != "receiving") return action;
+  int t = remoteTeam();
+  if (match && string(match->game->layout()) != "timed") t = match->game->serving;
+  if (action == "receiving") t = 1 - t;
+  return t ? "b" : "a";
 }
 
 void App::buildState(JsonObject out) {
@@ -645,11 +653,15 @@ void App::buildState(JsonObject out) {
   JsonObject ck = out["clicker"].to<JsonObject>();
   ck["connected"] = clickerCount > 0;
   ck["count"] = clickerCount;
-  ck["known"] = clickerKnown;
+  ck["known"] = (int)clickers.size();
   ck["pairing"] = clickerPairing;
-  ck["name"] = clickerName;
-  JsonObject map = ck["map"].to<JsonObject>();
-  for (const char *p : {"single", "double", "long"}) map[p] = clickerAction(p);
+  JsonArray list = ck["list"].to<JsonArray>();  // the paired clickers: {id (for removing), name, connected}
+  for (const ClickerInfo &c : clickers) {
+    JsonObject o = list.add<JsonObject>();
+    o["id"] = c.id;
+    o["name"] = c.name;
+    o["connected"] = c.up;
+  }
   out["captive"] = captive();
   out["v"] = version;
   out["now"] = now;
@@ -1094,23 +1106,10 @@ App::Err App::route(const string &method, const string &path, JsonObjectConst bo
           rebootDue = mono() + 1.5;
         }
       }
-      if (pyval::truthy(body["clicker_pair"])) clickerPairReq = true;      // listen for another clicker
-      if (pyval::truthy(body["clicker_forget"])) clickerForgetReq = true;  // forget them all
+      if (pyval::truthy(body["clicker_pair"])) clickerPairReq = true;  // listen for another clicker
+      if (body["clicker_forget"].is<int>()) clickerForgetReq = body["clicker_forget"].as<int>();  // remove one
       if (hasKey(body, "captive")) {  // open the app by itself when a phone joins (applies at once)
         meta["captive"] = pyval::truthy(body["captive"]);
-        saveMeta();
-        settingsChanged();
-      }
-      if (hasKey(body, "clicker")) {  // Bluetooth clicker: what each press pattern does (see clicker.h)
-        JsonVariantConst ck = body["clicker"];
-        if (!ck.is<JsonObjectConst>()) return {400, "clicker: {single, double, long: action}"};
-        for (JsonPairConst kv : ck.as<JsonObjectConst>()) {
-          string p = kv.key().c_str();
-          if (p != "single" && p != "double" && p != "long") return {400, "clicker presses: single, double, long"};
-          if (!strIn(kv.value(), {"point", "loss", "a", "b", "undo", "clock", "none"}))
-            return {400, "clicker actions: point, loss, a, b, undo, clock, none"};
-          meta["clicker"][p] = kv.value();
-        }
         saveMeta();
         settingsChanged();
       }

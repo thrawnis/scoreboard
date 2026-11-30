@@ -58,14 +58,17 @@ keyboard (HID) service. Up to 4 can be connected at once, all doing the same: Se
 (or `pair` on the serial console) listens for another one for a minute. The board remembers them
 (`/data/clicker.json`) and hands the list to the Bluetooth chip, which reconnects each as soon as it wakes
 up and advertises, also after the board restarts. A dim blue dot in the bottom-right corner shows for
-each connected clicker. **Forget clickers** in Settings (or `forget`) forgets them all.
+each connected clicker. Settings lists the paired clickers with **Remove** for each (`forget` on the
+serial console forgets them all).
 
 The clicker code talks to BTstack directly (`clicker.cpp`): the core's HID library handles one device.
 
 The AB Shutter3's two buttons send the same key, so presses are told apart by pattern: **one press**, a
-**double press** (two within 0.4 s) and a **long press** (held 0.7 s). Each does what Settings says
-(Settings > Bluetooth clicker), by default: a point for the remote's team, a point for the other team, and
-undo. A single press is applied 0.4 s after the release, once it's clear it wasn't a double press.
+**double press** (two within 0.4 s) and a **long press** (held 0.7 s). They do the same on every clicker,
+and can't be changed: a press is a point for the **serving** team, a double press a point for the
+**receiving** team, and holding the button undoes. (Timed games have no serve: there the press scores for
+the remote's team from Settings, the double press for the other.) A single press is applied 0.4 s after
+the release, once it's clear it wasn't a double press.
 Once a game is over, the next press (other than undo) starts the next game; once the match is over (the
 board cycles MATCH, OVER, the winner's name and WINS), a rematch with the same sport, settings and
 players. To change the players, start a new match in the web app. The board says what a press did when

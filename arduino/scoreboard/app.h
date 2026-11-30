@@ -93,14 +93,21 @@ class App {
   std::function<double()> clock;
   string dir;
   int remoteTeam();
-  // The Bluetooth clickers (clicker.h sets these; the state shows them): how many are connected, their
-  // names, how many are remembered, and whether the board is listening for another one
-  int clickerCount = 0, clickerKnown = 0;
+  // The Bluetooth clickers (the sketch sets these from clicker.h; the state shows them): how many are
+  // connected, the paired ones, and whether the board is listening for another one
+  struct ClickerInfo {
+    int id;  // its slot (what {"clicker_forget": id} removes)
+    string name;
+    bool up;
+  };
+  std::vector<ClickerInfo> clickers;
+  int clickerCount = 0;
   bool clickerPairing = false;
-  string clickerName;
-  // Requests from Settings ({"clicker_pair": true}, {"clicker_forget": true}) for the main loop to carry out
-  bool clickerPairReq = false, clickerForgetReq = false;
-  string clickerAction(const char *pattern);  // what "single", "double" or "long" does (Settings)
+  // Requests from Settings ({"clicker_pair": true}, {"clicker_forget": id}) for the main loop to carry out
+  bool clickerPairReq = false;
+  int clickerForgetReq = -1;
+  string clickerAction(const char *pattern);  // what "single", "double" or "long" does (fixed)
+  string clickerEndpoint(const string &action);  // the /api/w/ action for it now ("serving" -> "a" or "b")
   // A clicker press (other than undo) once a game is over: the next game, or once the match is over, a new
   // match with the same sport, settings and players (changing them is in the web app). True if it did.
   // What clickerContinue() did, for the board to say: "REMATCH", "GAME 2"..., or "" (nothing)

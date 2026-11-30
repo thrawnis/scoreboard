@@ -279,12 +279,11 @@ button.i.on { background: var(--ink); color: var(--bg); }
         <button type="button" id="colors-reset" class="small" style="margin-top:4px;padding:7px 10px">Reset to red and blue</button></div>
       <div class="field" id="court-row"><span class="lbl2">Court view on the board<button type="button" class="i" data-i="i-court" aria-label="More info">i</button></span><div class="more" id="i-court" hidden>Pickleball and badminton: which side each team's right-hand court is drawn on.</div>
         <div class="seg" id="court"><button data-v="over">Above</button><button data-v="mirror">Mirrored</button><button data-v="same">Right on right</button></div></div>
-      <div class="field"><span class="lbl2">Remote's team<button type="button" class="i" data-i="i-remote" aria-label="More info">i</button></span><div class="more" id="i-remote" hidden>"Point" (the remote's big button, or the clicker's "point") scores for this team; "point for the other team" (the small button) for the other.</div>
+      <div class="field"><span class="lbl2">Remote's team<button type="button" class="i" data-i="i-remote" aria-label="More info">i</button></span><div class="more" id="i-remote" hidden>The Apple Watch / Siri "point" shortcut scores for this team, "loss" for the other. In timed games, which have no serve, a clicker press scores for this team and a double press for the other.</div>
         <div class="seg" id="remote-team"><button data-v="0">Team A</button><button data-v="1">Team B</button></div></div>
-      <div class="field" id="clicker-row" hidden><span class="lbl2">Bluetooth clicker: <b id="clicker-state"></b><button type="button" class="i" data-i="i-clicker" aria-label="More info">i</button></span><div class="more" id="i-clicker" hidden>Switch the clicker on near the board and it pairs by itself. Up to 4 can be connected at once (each shows as a blue dot in the board's corner), all doing the same: to pair another, tap Add a clicker and switch it on within a minute. Two presses in a row are a double press; holding a button for about a second is a long press. Once a game or match is over, the next press (other than undo) starts the next game, or a rematch with the same players.</div>
-        <div class="grid2" id="clicker-map"></div>
-        <div class="row" id="clicker-btns" style="margin-top:6px" hidden><button type="button" id="clicker-add" class="small">Add a clicker</button>
-          <button type="button" id="clicker-forget" class="small">Forget clickers</button></div></div>
+      <div class="field" id="clicker-row" hidden><span class="lbl2">Bluetooth clickers <b id="clicker-state"></b><button type="button" class="i" data-i="i-clicker" aria-label="More info">i</button></span><div class="more" id="i-clicker" hidden>Press: a point for the serving team. Double press: a point for the receiving team. Hold: undo. Once a game or match is over, the next press starts the next game, or a rematch with the same players. Up to 4 clickers can be connected at once, each shown as a blue dot in the board's corner. With none paired, the first one switched on near the board pairs by itself.</div>
+        <div id="clicker-list"></div>
+        <button type="button" id="clicker-add" class="small" style="margin-top:4px;padding:7px 10px">Add a clicker</button></div>
       <div class="row" id="flip-row" style="margin-bottom:12px"><label for="flip" style="flex:3">Bottom panel upside-down<button type="button" class="i" data-i="i-flip" aria-label="More info">i</button><span class="more" style="display:block" id="i-flip" hidden>Try this if the lower half of the board looks flipped.</span></label>
         <input type="checkbox" id="flip"></div>
       <div class="row" style="margin-bottom:12px"><label for="anims" style="flex:3">Scoring animations<button type="button" class="i" data-i="i-anims" aria-label="More info">i</button><span class="more" style="display:block" id="i-anims" hidden>A short glow for each point, a bigger one for a game, set or match.</span></label>
@@ -1230,36 +1229,29 @@ async function loadSettings() {
 }
 
 // The Bluetooth clicker (boards with the Arduino firmware): what each press pattern does.
-const CLICKER_ACTIONS = [["point", "Point for the remote's team"], ["loss", "Point for the other team"],
-                         ["a", "Point for Team A"], ["b", "Point for Team B"], ["undo", "Undo"],
-                         ["clock", "Start / stop the clock"], ["none", "Nothing"]];
+// The paired clickers, each with Remove, and Add a clicker. (What the presses do is fixed: see the "i".)
 function renderClicker() {
   const ck = S && S.clicker;
-  $("#clicker-row").hidden = !ck;
-  if (!ck) return;
-  // count/known/pairing: boards that hold several clickers (older firmware: one, connected or not)
-  const n = ck.count ?? (ck.connected ? 1 : 0);
-  $("#clicker-state").textContent = (n ? n + " connected" + (ck.name ? " (" + ck.name + ")" : "") : "not connected") +
-    (ck.known > n ? " · " + ck.known + " paired" : "") + (ck.pairing ? " · listening for another…" : "");
-  $("#clicker-btns").hidden = ck.known === undefined;
-  $("#clicker-add").disabled = ck.pairing || ck.known >= 4;
-  $("#clicker-forget").disabled = !ck.known;
-  $("#clicker-map").innerHTML = [["single", "One press"], ["double", "Double press"], ["long", "Long press"]].map(([p, l]) =>
-    '<div><label class="small muted" for="ck-' + p + '">' + l + '</label><select id="ck-' + p + '" data-ck="' + p + '">' +
-    CLICKER_ACTIONS.map(([v, t]) => '<option value="' + v + '"' + (ck.map[p] === v ? " selected" : "") + ">" + esc(t) + "</option>").join("") +
-    "</select></div>").join("");
+  $("#clicker-row").hidden = !(ck && ck.list);
+  if (!ck || !ck.list) return;
+  $("#clicker-state").textContent = ck.pairing ? "· listening for a new one…" : "";
+  $("#clicker-list").innerHTML = ck.list.length
+    ? ck.list.map((c, i) => '<div class="row" style="margin:4px 0"><span style="flex:3">' + esc(c.name) +
+        (ck.list.filter(o => o.name === c.name).length > 1 ? " " + (i + 1) : "") +
+        ' <span class="small muted">· ' + (c.connected ? "connected" : "asleep") + "</span></span>" +
+        '<button type="button" class="small" style="flex:none;padding:6px 10px" data-ck-remove="' + c.id + '">Remove</button></div>').join("")
+    : '<p class="small muted" style="margin:4px 0">None paired: switch one on near the board.</p>';
+  $("#clicker-add").hidden = ck.list.length >= 4;
+  $("#clicker-add").disabled = ck.pairing;
 }
 $("#clicker-add").addEventListener("click", () => {
   act("/api/settings", {clicker_pair: true}, false);
   toast("Switch the new clicker on near the board (or press a button to wake it) within a minute.");
 });
-$("#clicker-forget").addEventListener("click", () => {
-  if (confirm("Forget every paired clicker? The next one switched on near the board pairs by itself."))
-    act("/api/settings", {clicker_forget: true}, false);
-});
-$("#clicker-map").addEventListener("change", e => {
-  const sel = e.target.closest("[data-ck]");
-  if (sel) act("/api/settings", {clicker: {[sel.dataset.ck]: sel.value}}, false);
+$("#clicker-list").addEventListener("click", e => {
+  const b = e.target.closest("[data-ck-remove]");
+  if (b && confirm("Remove this clicker? It can be added again with Add a clicker."))
+    act("/api/settings", {clicker_forget: +b.dataset.ckRemove}, false);
 });
 
 $("#bright").addEventListener("input", e => { $("#bright-v").textContent = e.target.value + "%"; });

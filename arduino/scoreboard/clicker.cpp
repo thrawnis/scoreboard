@@ -273,6 +273,22 @@ void Clicker::forget() {
   statusDue = true;
 }
 
+void Clicker::forget(int i) {
+  if (i < 0 || i >= MAX || !remotes[i].used) return;
+  Remote &r = remotes[i];
+  {
+    BluetoothLock l;
+    gap_auto_connection_stop((bd_addr_type_t)r.type, r.addr);
+    if (r.handle != 0xFFFF) gap_disconnect(r.handle);
+  }
+  r = Remote();
+  if (known())
+    save();
+  else
+    LittleFS.remove("/data/clicker.json");
+  statusDue = true;
+}
+
 // ---------------------------------------------------------------- pairing
 
 void Clicker::seen(const uint8_t *a, int type, const char *n) {

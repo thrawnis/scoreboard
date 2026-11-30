@@ -325,7 +325,7 @@ static void clickerPress(const char *pattern) {
   }
   JsonDocument q;
   q.to<JsonObject>();
-  app::Reply r = theApp->handle("POST", "/api/w/" + action, q.as<JsonObjectConst>(), "");
+  app::Reply r = theApp->handle("POST", "/api/w/" + theApp->clickerEndpoint(action), q.as<JsonObjectConst>(), "");
   if (r.code == 200 && action == "undo")
     theApp->boardNote("UNDO");
   else if (r.code != 200 && !theApp->match)
@@ -448,9 +448,8 @@ void setup() {
   server.begin();
   clicker.begin(
       clickerPress,
-      [](int n, const std::string &names) {  // how many are connected: shown in Settings and as dots
+      [](int n, const std::string &names) {  // how many are connected: shown as dots
         theApp->clickerCount = n;
-        theApp->clickerName = names;
         theApp->version++;
         Serial.printf("clickers connected: %d %s\n", n, names.c_str());
       });
@@ -473,14 +472,25 @@ void loop() {
     theApp->clickerPairReq = false;
     clicker.pair();
   }
-  if (theApp->clickerForgetReq) {
-    theApp->clickerForgetReq = false;
-    clicker.forget();
+  if (theApp->clickerForgetReq >= 0) {
+    clicker.forget(theApp->clickerForgetReq);
+    theApp->clickerForgetReq = -1;
   }
-  if (theApp->clickerKnown != clicker.known() || theApp->clickerPairing != clicker.pairing()) {
-    theApp->clickerKnown = clicker.known();
-    theApp->clickerPairing = clicker.pairing();
-    theApp->version++;
+  {  // the paired clickers, for Settings
+    std::vector<app::App::ClickerInfo> list;
+    for (int i = 0; i < Clicker::MAX; i++) {
+      const Clicker::Remote &r = clicker.remotes[i];
+      if (r.used && r.saved) list.push_back({i, r.name, r.up});
+    }
+    bool same = list.size() == theApp->clickers.size() && theApp->clickerPairing == clicker.pairing();
+    for (size_t i = 0; same && i < list.size(); i++)
+      same = list[i].id == theApp->clickers[i].id && list[i].up == theApp->clickers[i].up &&
+             list[i].name == theApp->clickers[i].name;
+    if (!same) {
+      theApp->clickers = list;
+      theApp->clickerPairing = clicker.pairing();
+      theApp->version++;
+    }
   }
   if (millis() - lastFrame >= 33) {  // about 30 frames a second
     lastFrame = millis();
