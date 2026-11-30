@@ -17,3 +17,5 @@ data/
 arduino/scoreboard/build/
 arduino/hosttest/hostapp
 arduino/hosttest/out/
+# tools/board.py's pictures and scratch files
+tools/out/

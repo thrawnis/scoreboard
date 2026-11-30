@@ -27,6 +27,11 @@ the panel driver with its refresh in RAM and a slower data clock) and `btlib/lib
 
 ## Building and flashing
 
+`tools/board.py` (in the repo root) does all of the below in one command each, on Linux: `board.py gen`,
+`board.py fw-build`, `board.py flash-arduino arduino/scoreboard/build/scoreboard.ino.uf2`, plus the tests
+(`difftest`, `render`, `unittest`) and the board's serial console (`status`, `cmd ...`). `board.py help`
+lists everything. By hand:
+
 Needs `arduino-cli` with the `rp2040:rp2040` core (Earle Philhower's, 6.4 or later) and the libraries
 Adafruit Protomatter, Adafruit GFX Library and ArduinoJson (7.x).
 
