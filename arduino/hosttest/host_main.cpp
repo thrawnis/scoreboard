@@ -103,8 +103,8 @@ int main() {
       static Canvas cv;
       NetInfo net;
       net.mode = in["mode"] | "ap";
-      net.ap_ssid = "Scoreboard";
-      net.ap_password = "pickleball";
+      net.ap_ssid = "scoreboard";  // as the board's own network (scoreboard.ino)
+      net.ap_password = "scoreboard";
       net.ssid = "Home";
       net.ip = in["ip"] | "192.168.4.1";
       disp.render(*a, net, mono, cv);

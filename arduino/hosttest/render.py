@@ -129,7 +129,7 @@ def scenario(name, steps):
 
 
 def main():
-    scenario("start", [("frame", {}, "WIFI:T:WPA;S:Scoreboard;P:pickleball;;"), ("wait", 8),
+    scenario("start", [("frame", {}, "WIFI:T:WPA;S:scoreboard;P:scoreboard;;"), ("wait", 8),
                        ("frame", {}, "http://192.168.4.1/"), ("wait", 8), ("frame",),
                        ("frame", {"mode": "station", "ip": "192.168.1.40"}, "http://192.168.1.40/")])
     scenario("pickle", [("api", "/api/match", {"cfg": {"sport": "pickleball", "mode": "doubles"}, "teams": T2}),

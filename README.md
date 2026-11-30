@@ -75,7 +75,8 @@ Needed CircuitPython libraries (in `lib/`): `adafruit_bitmap_font`, `adafruit_di
 
 It joins the network saved from the web app, or `SCOREBOARD_WIFI_SSID` / `SCOREBOARD_WIFI_PASSWORD` in
 `settings.toml`. Otherwise it starts its own network (`SCOREBOARD_AP_SSID` / `SCOREBOARD_AP_PASSWORD`,
-default name "Scoreboard"; set your own password in `settings.toml`). The board is at `192.168.4.1` on its
+default name and password both "scoreboard"; set your own password in `settings.toml`; the Arduino
+version uses the same defaults). The board is at `192.168.4.1` on its
 own network, or `scoreboard.local`.
 
 ## Deploying changes

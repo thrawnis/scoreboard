@@ -5,7 +5,7 @@
 #
 # Wi-Fi: joins the network saved from the web app (/data/wifi.json) or
 # SCOREBOARD_WIFI_SSID/PASSWORD in settings.toml; otherwise it starts its own
-# network, SCOREBOARD_AP_SSID / SCOREBOARD_AP_PASSWORD (default Scoreboard / pickleball).
+# network, SCOREBOARD_AP_SSID / SCOREBOARD_AP_PASSWORD (default scoreboard / scoreboard).
 
 import json
 import os
@@ -129,8 +129,8 @@ def start_network():
         except (ConnectionError, OSError) as err:
             print("couldn't join %r: %s" % (ssid, err))
     if net["mode"] == "off":
-        ap_ssid = os.getenv("SCOREBOARD_AP_SSID") or "Scoreboard"
-        ap_password = os.getenv("SCOREBOARD_AP_PASSWORD") or "pickleball"
+        ap_ssid = os.getenv("SCOREBOARD_AP_SSID") or "scoreboard"
+        ap_password = os.getenv("SCOREBOARD_AP_PASSWORD") or "scoreboard"
         try:
             wifi.radio.stop_station()
         except (AttributeError, OSError):

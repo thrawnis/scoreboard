@@ -26,7 +26,7 @@
 // Seengreat RGB Matrix Adapter V3.9 and later: RGB GP2-GP7, address GP8-GP11, clock 13, latch 14, OE 15
 static uint8_t RGB_PINS[] = {2, 3, 4, 5, 6, 7};
 static uint8_t ADDR_PINS[] = {8, 9, 10, 11};
-static const char *AP_SSID = "Scoreboard", *AP_PASSWORD = "pickleball";
+static const char *AP_SSID = "scoreboard", *AP_PASSWORD = "scoreboard";
 
 static Adafruit_Protomatter *matrix = nullptr;
 static volatile bool configReady = false, panelsReady = false, serpentine = true;
