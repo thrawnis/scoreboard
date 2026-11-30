@@ -643,7 +643,10 @@ string App::clickerAction(const char *pattern) {
 void App::buildState(JsonObject out) {
   double now = clock();
   JsonObject ck = out["clicker"].to<JsonObject>();
-  ck["connected"] = clickerOn;
+  ck["connected"] = clickerCount > 0;
+  ck["count"] = clickerCount;
+  ck["known"] = clickerKnown;
+  ck["pairing"] = clickerPairing;
   ck["name"] = clickerName;
   JsonObject map = ck["map"].to<JsonObject>();
   for (const char *p : {"single", "double", "long"}) map[p] = clickerAction(p);
@@ -1091,6 +1094,8 @@ App::Err App::route(const string &method, const string &path, JsonObjectConst bo
           rebootDue = mono() + 1.5;
         }
       }
+      if (pyval::truthy(body["clicker_pair"])) clickerPairReq = true;      // listen for another clicker
+      if (pyval::truthy(body["clicker_forget"])) clickerForgetReq = true;  // forget them all
       if (hasKey(body, "captive")) {  // open the app by itself when a phone joins (applies at once)
         meta["captive"] = pyval::truthy(body["captive"]);
         saveMeta();

@@ -93,9 +93,13 @@ class App {
   std::function<double()> clock;
   string dir;
   int remoteTeam();
-  // The Bluetooth clicker (clicker.h sets these; the state shows them)
-  bool clickerOn = false;
+  // The Bluetooth clickers (clicker.h sets these; the state shows them): how many are connected, their
+  // names, how many are remembered, and whether the board is listening for another one
+  int clickerCount = 0, clickerKnown = 0;
+  bool clickerPairing = false;
   string clickerName;
+  // Requests from Settings ({"clicker_pair": true}, {"clicker_forget": true}) for the main loop to carry out
+  bool clickerPairReq = false, clickerForgetReq = false;
   string clickerAction(const char *pattern);  // what "single", "double" or "long" does (Settings)
   // A clicker press (other than undo) once a game is over: the next game, or once the match is over, a new
   // match with the same sport, settings and players (changing them is in the web app). True if it did.

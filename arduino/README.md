@@ -14,13 +14,14 @@ against about 115 KB).
 | `scoreboard/app.cpp` | Match state, saving, the HTTP API | `scoreapp.py`, `colors.py` |
 | `scoreboard/display.cpp` | All LED layouts and animations | `panel.py`, `anim.py`, `icons.py` |
 | `scoreboard/qr.cpp` | The start screen's QR codes | `qr.py` |
-| `scoreboard/clicker.cpp` | The Bluetooth clicker | (new) |
+| `scoreboard/clicker.cpp` | The Bluetooth clickers (up to 4) | (new) |
 | `scoreboard/gfx.h` | Drawing: text placed as CircuitPython's display_text placed it | |
 | `scoreboard/lfs_fs.h` | Files on the Pico's flash (LittleFS) | |
 
 Generated (don't edit; re-run the tool): `fonts.h` (`tools/bdf2h.py`, from `fonts/*.bdf`), `www.h`
-(`tools/embed_www.py`, the web app built into the firmware) and `src/hidm/` (`tools/vendor_hid.py`: the
-core's Bluetooth HID library with a callback for button releases, which a long press needs).
+(`tools/embed_www.py`, the web app built into the firmware), `src/protomatter/` (`tools/vendor_protomatter.py`:
+the panel driver with its refresh in RAM and a slower data clock) and `btlib/liblwip-bt.a`
+(`tools/btstack_pools.py`: the core's Bluetooth library with room for 4 clickers, see below).
 
 ## Building and flashing
 
@@ -28,10 +29,17 @@ Needs `arduino-cli` with the `rp2040:rp2040` core (Earle Philhower's, 6.4 or lat
 Adafruit Protomatter, Adafruit GFX Library and ArduinoJson (7.x).
 
 ```
-python3 arduino/tools/bdf2h.py && python3 arduino/tools/embed_www.py && python3 arduino/tools/vendor_hid.py
-arduino-cli compile -b rp2040:rp2040:rpipico2w:ipbtstack=ipv4btcble,flash=4194304_1048576 \
+python3 arduino/tools/bdf2h.py && python3 arduino/tools/embed_www.py && python3 arduino/tools/vendor_protomatter.py
+arduino-cli compile -b rp2040:rp2040:rpipico2w:ipbtstack=ipv4btcble,flash=4194304_1048576,freq=150 \
+    --build-property build.libpicow=<path to arduino/btlib/liblwip-bt.a, relative to the core's lib/rp2350> \
     --output-dir arduino/scoreboard/build arduino/scoreboard
 ```
+
+The core ships BTstack prebuilt with room for one Bluetooth device. `tools/btstack_pools.py` recompiles the
+one file that holds BTstack's fixed tables (`btstack_memory.c`) with room for 4 clickers into a copy of
+the library, `btlib/liblwip-bt.a`, and the build links that copy (`build.libpicow`); the core's own files
+aren't changed. Re-run it after updating the core (it takes the compiler flags from a sketch build's
+`compile_commands.json`).
 
 Copy `build/scoreboard.ino.uf2` to the board's `RP2350` drive: hold BOOTSEL while plugging it in, or send
 `bootloader` on the serial console (or open the serial port at 1200 baud). The board keeps its saved games
@@ -42,12 +50,17 @@ The panels' refresh interrupt runs on the second core, so Wi-Fi and Bluetooth ca
 they made it flicker). A watchdog restarts the board if the main loop ever stops for 8 seconds; the match
 is saved and resumes.
 
-## The Bluetooth clicker
+## The Bluetooth clickers
 
 Switch a Bluetooth LE clicker on near the board (a camera remote such as the "AB Shutter3", or any small
-Bluetooth keyboard). The board pairs with the first one it hears that advertises the keyboard (HID)
-service, remembers it (`/data/clicker.json`) and reconnects to it after it sleeps or the board restarts.
-`forget` on the serial console pairs with a different one.
+Bluetooth keyboard). With none paired, the board pairs with the first one it hears that advertises the
+keyboard (HID) service. Up to 4 can be connected at once, all doing the same: Settings > **Add a clicker**
+(or `pair` on the serial console) listens for another one for a minute. The board remembers them
+(`/data/clicker.json`) and hands the list to the Bluetooth chip, which reconnects each as soon as it wakes
+up and advertises, also after the board restarts. A dim blue dot in the bottom-right corner shows for
+each connected clicker. **Forget clickers** in Settings (or `forget`) forgets them all.
+
+The clicker code talks to BTstack directly (`clicker.cpp`): the core's HID library handles one device.
 
 The AB Shutter3's two buttons send the same key, so presses are told apart by pattern: **one press**, a
 **double press** (two within 0.4 s) and a **long press** (held 0.7 s). Each does what Settings says
@@ -82,7 +95,7 @@ nothing when the board has joined another network.
 ## Serial console (115200)
 
 `help`, `status` (also uptime, free RAM and why the board last restarted), `a` / `b`, `point` / `loss`,
-`u`, `press single|double|long` (as a clicker press), `api METHOD PATH [JSON]`, `snap`, `fill RRGGBB [secs]`, `forget`, `reboot`, `bootloader`.
+`u`, `press single|double|long` (as a clicker press), `api METHOD PATH [JSON]`, `snap`, `fill RRGGBB [secs]`, `pair`, `forget`, `reboot`, `bootloader`.
 
 ## Tests on the computer
 

@@ -1,12 +1,18 @@
-// The Bluetooth LE clicker (a camera remote such as the "AB Shutter3", or any small Bluetooth keyboard).
+// Bluetooth LE clickers (camera remotes such as the "AB Shutter3", or any small Bluetooth keyboard): up to
+// MAX connected at once, all doing the same thing.
 //
-// The board pairs with the first such device it hears and remembers its address (/data/clicker.json),
-// so it reconnects to the same clicker after it sleeps or the board restarts. The library doesn't notice a
-// BLE link dropping, so the board follows the disconnect event itself.
+// The board remembers each clicker's address (/data/clicker.json) and hands the list to the Bluetooth
+// chip, which connects any of them as soon as it wakes up and advertises (BTstack's "auto connection",
+// a whitelist). With no clicker known it pairs with the first device it hears that advertises the HID
+// service; more are added with pair() (Settings > "Add a clicker"), which listens for PAIR_MS.
 //
-// The AB Shutter3's two buttons send the same key, so presses are told apart by pattern: a single press,
-// a double press (two within DOUBLE_MS) and a long press (held LONG_MS). Each does what Settings says
-// (App::clickerAction), through the same actions as the /api/w/ shortcuts.
+// The core's HID library handles one device, so this talks to BTstack directly: pairing (Just Works),
+// then BTstack's HID-over-GATT client per connection, reports parsed with its HID parser. The core's
+// Bluetooth library is rebuilt with room for MAX devices (arduino/tools/btstack_pools.py).
+//
+// The AB Shutter3's two buttons send the same key, so presses are told apart by pattern, per clicker: a
+// single press, a double press (two within DOUBLE_MS) and a long press (held LONG_MS). Each does what
+// Settings says (App::clickerAction), through the same actions as the /api/w/ shortcuts.
 #pragma once
 
 #include <stdint.h>
@@ -16,37 +22,48 @@
 
 class Clicker {
  public:
-  static const unsigned long DOUBLE_MS = 400, LONG_MS = 700;
-  // `act` is called with "single", "double" or "long"
-  void begin(std::function<void(const char *)> act, std::function<void(bool, const std::string &)> status);
-  void loop();    // call from the main loop: turns presses into patterns
-  void btLoop();  // call from the second core's loop: connects (the library's connect waits)
-  bool connected() const { return linkUp; }
-  void forget();  // pair with the next clicker found instead
+  static const int MAX = 4;
+  static const unsigned long DOUBLE_MS = 400, LONG_MS = 700, PAIR_MS = 60000, NEW_MS = 30000;
+  // `act` is called with "single", "double" or "long"; `status` with how many are connected and their
+  // names (", " between them)
+  void begin(std::function<void(const char *)> act, std::function<void(int, const std::string &)> status);
+  void loop();  // call from the main loop: pairing, press patterns, status
+  int connected() const;
+  int known() const;
+  bool pairing() const { return pairUntil != 0; }
+  void pair();    // listen for another clicker for PAIR_MS
+  void forget();  // forget every clicker (the next one heard is paired)
 
-  // (the Bluetooth callbacks)
-  void pressed(unsigned long now);
-  void released(unsigned long now);
-  void linkLost();
-  void linkMade();
+  // (the Bluetooth callbacks; `i` is the clicker's slot)
+  struct Remote {
+    bool used = false;
+    uint8_t addr[6] = {0};
+    int type = 0;
+    std::string name;
+    volatile uint16_t handle = 0xFFFF;  // the LE connection, or invalid
+    volatile uint16_t cid = 0;          // BTstack's HID client for it (0: none yet)
+    volatile bool up = false;           // its HID reports are coming in
+    bool saved = false;
+    unsigned long addedAt = 0;  // a new one: dropped if it doesn't connect within NEW_MS
+    // press pattern
+    volatile bool down = false, longSent = false;
+    volatile int presses = 0;
+    volatile unsigned long downAt = 0, upAt = 0;
+  } remotes[MAX];
   void seen(const uint8_t *addr, int type, const char *name);
+  void pressed(int i, unsigned long now);
+  void released(int i, unsigned long now);
+  volatile bool statusDue = false;
 
  private:
   std::function<void(const char *)> act;
-  std::function<void(bool, const std::string &)> status;
-  volatile bool linkUp = false, known = false, seenOne = false, statusDue = false, leConnected = false;
-  bool reported = false;
-  uint8_t addr[6] = {0};
-  int addrType = 0;
-  std::string name;
-  unsigned long lastTry = 0, stateAt = 0;
-  volatile unsigned long downSince = 0;  // when the clicker was last lost (0: since start-up)
-  enum { IDLE, SCANNING, CONNECTING } state = IDLE;
-  void connectStep();
-  // press pattern
-  volatile bool down = false, longSent = false;
-  volatile int presses = 0;
-  volatile unsigned long downAt = 0, upAt = 0;
+  std::function<void(int, const std::string &)> status;
+  bool ready = false, scanning = false;
+  unsigned long pairUntil = 0, scanAt = 0;
+  volatile bool newOne = false;  // seen() added a clicker: start connecting to it, save it
+  int reported = -1;
+  void watch(int i);  // hand a clicker to the chip's auto connection
+  void scanStep();
   void load();
   void save();
 };

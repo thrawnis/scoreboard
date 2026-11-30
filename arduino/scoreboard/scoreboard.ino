@@ -291,7 +291,8 @@ static const char *HELP =
     "  api METHOD PATH [JSON]   call the web API, e.g. api GET /api/state\n"
     "  snap                 dump the frame buffer (RGB565 hex rows)\n"
     "  fill RRGGBB [secs]   one colour on every LED, default 15 s\n"
-    "  forget               pair with a different clicker\n"
+    "  pair                 listen for another clicker (up to 4) for a minute\n"
+    "  forget               forget every clicker (the next one heard is paired)\n"
     "  press P              act as a clicker press: single, double or long\n"
     "  reboot | bootloader  restart (into the firmware-update drive)";
 
@@ -345,7 +346,9 @@ static void command(String line) {
     Serial.printf("%s\nnet %s %s %s  storage=%s  clicker=%s  free RAM %d  up %lus  last restart: %s  "
                   "panel frames %lu\n",
                   theApp->watchText().c_str(), net.mode.c_str(), net.ip.c_str(), net.host.c_str(),
-                  theApp->writable ? "ok" : "read-only", clicker.connected() ? "connected" : "not connected",
+                  theApp->writable ? "ok" : "read-only",
+                  (std::to_string(clicker.connected()) + " of " + std::to_string(clicker.known()) + " connected" +
+                   (clicker.pairing() ? ", pairing" : "")).c_str(),
                   rp2040.getFreeHeap(), millis() / 1000, why >= 0 && why < 8 ? REASONS[why] : "?",
                   panelsReady ? (unsigned long)matrix->getFrameCount() : 0UL);
   } else if (cmd == "a" || cmd == "b" || cmd == "point" || cmd == "loss" || cmd == "u") {
@@ -383,7 +386,10 @@ static void command(String line) {
     Serial.println("OK");
   } else if (cmd == "forget") {
     clicker.forget();
-    Serial.println("OK: the next clicker found will be paired");
+    Serial.println("OK: every clicker forgotten; the next one found will be paired");
+  } else if (cmd == "pair") {
+    clicker.pair();
+    Serial.println("OK: listening for another clicker for a minute");
   } else if (cmd == "reboot") {
     theApp->flush();
     rp2040.reboot();
@@ -442,11 +448,11 @@ void setup() {
   server.begin();
   clicker.begin(
       clickerPress,
-      [](bool on, const std::string &name) {  // connected or not: shown in the app's Settings
-        theApp->clickerOn = on;
-        theApp->clickerName = name;
+      [](int n, const std::string &names) {  // how many are connected: shown in Settings and as dots
+        theApp->clickerCount = n;
+        theApp->clickerName = names;
         theApp->version++;
-        Serial.printf("clicker %s %s\n", on ? "connected:" : "not connected", name.c_str());
+        Serial.printf("clickers connected: %d %s\n", n, names.c_str());
       });
   Serial.printf("panels: Protomatter status %d\r\n", panelStatus);
   Serial.println("Scoreboard ready. Type 'help'.");
@@ -462,6 +468,20 @@ void loop() {
   serialLoop();
   theApp->tick();
   clicker.loop();
+  // Settings' "Add a clicker" and "Forget clickers", and what the app shows of them
+  if (theApp->clickerPairReq) {
+    theApp->clickerPairReq = false;
+    clicker.pair();
+  }
+  if (theApp->clickerForgetReq) {
+    theApp->clickerForgetReq = false;
+    clicker.forget();
+  }
+  if (theApp->clickerKnown != clicker.known() || theApp->clickerPairing != clicker.pairing()) {
+    theApp->clickerKnown = clicker.known();
+    theApp->clickerPairing = clicker.pairing();
+    theApp->version++;
+  }
   if (millis() - lastFrame >= 33) {  // about 30 frames a second
     lastFrame = millis();
     display.render(*theApp, net, monotonic(), canvas);

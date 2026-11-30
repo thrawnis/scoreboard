@@ -1,52 +1,143 @@
-// The Bluetooth clicker: see clicker.h. Connecting is done from the second core (Clicker::btLoop), as the
-// library's connect waits up to 5 s; presses arrive from the Bluetooth stack and are turned into
-// patterns in Clicker::loop on the main core.
+// Bluetooth clickers: see clicker.h. The Bluetooth callbacks run in the Bluetooth stack's context; the
+// main loop (Clicker::loop) turns presses into patterns and takes the stack's lock (BluetoothLock) for
+// its own calls into it.
 #include "clicker.h"
 
 #include <Arduino.h>
+#include <BluetoothHCI.h>
+#include <BluetoothLock.h>
 #include <LittleFS.h>
 #include <btstack.h>
 
-#include <BluetoothLock.h>
-
 #include "json.h"
-#include "src/hidm/BluetoothHIDMaster.h"
 
-static BluetoothHIDMaster hid;
 static Clicker *self = nullptr;
-static btstack_packet_callback_registration_t hciReg;
-static volatile bool btReady = false;
+static BluetoothHCI hci;  // the core's start-up of the Bluetooth chip
+static btstack_packet_callback_registration_t hciReg, smReg;
+static uint8_t descriptors[Clicker::MAX * 300];  // the HID clients' report descriptors (shared)
+
+static int byHandle(uint16_t h) {
+  for (int i = 0; i < Clicker::MAX; i++)
+    if (self->remotes[i].used && self->remotes[i].handle == h) return i;
+  return -1;
+}
+
+static int byCid(uint16_t cid) {
+  for (int i = 0; i < Clicker::MAX; i++)
+    if (self->remotes[i].used && self->remotes[i].cid == cid && cid) return i;
+  return -1;
+}
+
+static int byAddr(const uint8_t *a) {
+  for (int i = 0; i < Clicker::MAX; i++)
+    if (self->remotes[i].used && !memcmp(self->remotes[i].addr, a, 6)) return i;
+  return -1;
+}
 
 // ---------------------------------------------------------------- Bluetooth events (Bluetooth context)
 
-static void onRaw(void *, uint16_t page, uint16_t usage, int32_t value) {
-  // The AB Shutter3 sends a "consumer" report: usage 1 while a button is down, usage 0 when released.
-  if (page != 0x0C || !self) return;
-  if (usage && value)
-    self->pressed(millis());
-  else if (!usage)
-    self->released(millis());
+static void gattEvent(uint8_t, uint16_t, uint8_t *packet, uint16_t) {
+  if (hci_event_packet_get_type(packet) != HCI_EVENT_GATTSERVICE_META) return;
+  switch (hci_event_gattservice_meta_get_subevent_code(packet)) {
+    case GATTSERVICE_SUBEVENT_HID_SERVICE_CONNECTED: {
+      int i = byCid(gattservice_subevent_hid_service_connected_get_hids_cid(packet));
+      if (i < 0) return;
+      if (gattservice_subevent_hid_service_connected_get_status(packet) == ERROR_CODE_SUCCESS) {
+        self->remotes[i].up = true;
+      } else {
+        self->remotes[i].cid = 0;
+        gap_disconnect(self->remotes[i].handle);  // the auto connection tries again
+      }
+      self->statusDue = true;
+      break;
+    }
+    case GATTSERVICE_SUBEVENT_HID_REPORT: {
+      uint16_t cid = gattservice_subevent_hid_report_get_hids_cid(packet);
+      int i = byCid(cid);
+      if (i < 0) return;
+      int idx = gattservice_subevent_hid_report_get_service_index(packet);
+      btstack_hid_parser_t parser;
+      btstack_hid_parser_init(&parser, hids_host_descriptor_storage_get_descriptor_data(cid, idx),
+                              hids_host_descriptor_storage_get_descriptor_len(cid, idx), HID_REPORT_TYPE_INPUT,
+                              gattservice_subevent_hid_report_get_report(packet),
+                              gattservice_subevent_hid_report_get_report_len(packet));
+      // Down while the report holds any key: the AB Shutter3 sends a "consumer" report (page 0x0C), usage
+      // 1 while a button is down and 0 on release; keyboards (page 7) list the keys held.
+      bool any = false;
+      while (btstack_hid_parser_has_more(&parser)) {
+        uint16_t page, usage;
+        int32_t value;
+        btstack_hid_parser_get_field(&parser, &page, &usage, &value);
+        if ((page == 0x0C || page == 0x07) && usage && value) any = true;
+      }
+      if (any)
+        self->pressed(i, millis());
+      else
+        self->released(i, millis());
+      break;
+    }
+    default:
+      break;
+  }
 }
-static void onKeyDown(void *, int) {
-  if (self) self->pressed(millis());
+
+static void startHid(uint16_t handle) {
+  int i = byHandle(handle);
+  if (i < 0 || self->remotes[i].cid) return;
+  uint16_t cid = 0;
+  if (hids_host_connect(handle, gattEvent, HID_PROTOCOL_MODE_REPORT, &cid) == ERROR_CODE_SUCCESS)
+    self->remotes[i].cid = cid;
 }
-static void onKeyUp(void *, int) {
-  if (self) self->released(millis());
+
+static void smEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
+  if (type != HCI_EVENT_PACKET) return;
+  switch (hci_event_packet_get_type(packet)) {
+    case SM_EVENT_JUST_WORKS_REQUEST:
+      sm_just_works_confirm(sm_event_just_works_request_get_handle(packet));
+      break;
+    case SM_EVENT_NUMERIC_COMPARISON_REQUEST:
+      sm_numeric_comparison_confirm(sm_event_numeric_comparison_request_get_handle(packet));
+      break;
+    case SM_EVENT_PAIRING_COMPLETE:  // a first pairing: find its HID service
+      if (sm_event_pairing_complete_get_status(packet) == ERROR_CODE_SUCCESS)
+        startHid(sm_event_pairing_complete_get_handle(packet));
+      break;
+    case SM_EVENT_REENCRYPTION_COMPLETE:  // a known clicker back: the same
+      startHid(sm_event_reencryption_complete_get_handle(packet));
+      break;
+    default:
+      break;
+  }
 }
 
 static void hciEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
   if (type != HCI_EVENT_PACKET || !self) return;
   uint8_t ev = hci_event_packet_get_type(packet);
   if (ev == HCI_EVENT_DISCONNECTION_COMPLETE) {
-    self->linkLost();  // the library keeps saying "connected" after a BLE link drops
+    int i = byHandle(hci_event_disconnection_complete_get_connection_handle(packet));
+    if (i >= 0) {
+      Clicker::Remote &r = self->remotes[i];
+      r.handle = 0xFFFF;
+      r.cid = 0;
+      r.up = false;
+      r.down = false;
+      self->statusDue = true;
+    }
     return;
   }
-  if (ev == HCI_EVENT_LE_META && hci_event_le_meta_get_subevent_code(packet) == HCI_SUBEVENT_LE_CONNECTION_COMPLETE) {
-    if (hci_subevent_le_connection_complete_get_status(packet) == ERROR_CODE_SUCCESS) self->linkMade();
+  if (ev == HCI_EVENT_META_GAP && hci_event_gap_meta_get_subevent_code(packet) == GAP_SUBEVENT_LE_CONNECTION_COMPLETE) {
+    if (gap_subevent_le_connection_complete_get_status(packet) != ERROR_CODE_SUCCESS) return;
+    bd_addr_t a;
+    gap_subevent_le_connection_complete_get_peer_address(packet, a);
+    int i = byAddr(a);
+    if (i < 0) return;
+    hci_con_handle_t h = gap_subevent_le_connection_complete_get_connection_handle(packet);
+    self->remotes[i].handle = h;
+    sm_request_pairing(h);  // pairs a new clicker, re-encrypts a known one; smEvent goes on from there
     return;
   }
   if (ev != GAP_EVENT_ADVERTISING_REPORT) return;
-  // A device advertising the HID service (keyboards, remotes): the clicker to pair with
+  // A device advertising the HID service (keyboards, remotes): a clicker to pair with
   uint8_t len = gap_event_advertising_report_get_data_length(packet);
   const uint8_t *data = gap_event_advertising_report_get_data(packet);
   ad_context_t c;
@@ -75,166 +166,217 @@ static void hciEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
 
 // ---------------------------------------------------------------- set-up
 
-void Clicker::begin(std::function<void(const char *)> a, std::function<void(bool, const std::string &)> s) {
+void Clicker::begin(std::function<void(const char *)> a, std::function<void(int, const std::string &)> s) {
   act = a;
   status = s;
   self = this;
   load();
-  hid.onRaw(onRaw);
-  hid.onKeyDown(onKeyDown);
-  hid.onKeyUp(onKeyUp);
-  hid.begin(true);  // Bluetooth LE
-  hciReg.callback = &hciEvent;
-  hci_add_event_handler(&hciReg);
-  btReady = true;
+  {
+    BluetoothLock l;
+    hci.setBLEName("PICO");
+    l2cap_init();
+    smReg.callback = &smEvent;
+    sm_add_event_handler(&smReg);
+    sm_init();
+    sm_set_io_capabilities(IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
+    sm_set_authentication_requirements(SM_AUTHREQ_BONDING);
+    gatt_client_init();
+    hids_host_init(descriptors, sizeof(descriptors));
+    hciReg.callback = &hciEvent;
+    hci_add_event_handler(&hciReg);
+    hci.install();
+  }
+  hci.begin();
+  {
+    BluetoothLock l;
+    // Connecting listens 30 ms of every 300 ms: listening non-stop made the radio draw current in bursts,
+    // which showed as a flicker on the panels. A waking clicker repeats itself, so it is still heard
+    // within a second or two.
+    gap_set_connection_parameters(0x01E0, 0x0030, 6, 12, 0, 400, 2, 30);
+  }
+  for (int i = 0; i < MAX; i++)
+    if (remotes[i].used) watch(i);
+  ready = true;
+}
+
+void Clicker::watch(int i) {
+  BluetoothLock l;
+  gap_auto_connection_start((bd_addr_type_t)remotes[i].type, remotes[i].addr);
 }
 
 void Clicker::load() {
   File f = LittleFS.open("/data/clicker.json", "r");
   if (!f) return;
   JsonDocument d;
-  if (!deserializeJson(d, f) && d["addr"].is<JsonArray>() && d["addr"].size() == 6) {
-    for (int i = 0; i < 6; i++) addr[i] = d["addr"][i].as<int>();
-    addrType = d["type"] | 0;
-    name = d["name"] | "";
-    known = true;
+  if (!deserializeJson(d, f)) {
+    // {"clickers": [{"addr": [...], "type": n, "name": "..."}, ...]}; earlier, one clicker at the top level
+    JsonArray list = d["clickers"].as<JsonArray>();
+    JsonDocument one;
+    if (list.isNull()) {
+      one.add(d.as<JsonObject>());
+      list = one.as<JsonArray>();
+    }
+    int i = 0;
+    for (JsonObject c : list) {
+      if (i >= MAX || !c["addr"].is<JsonArray>() || c["addr"].size() != 6) continue;
+      Remote &r = remotes[i++];
+      for (int k = 0; k < 6; k++) r.addr[k] = c["addr"][k].as<int>();
+      r.type = c["type"] | 0;
+      r.name = c["name"] | "clicker";
+      r.used = r.saved = true;
+    }
   }
   f.close();
 }
 
 void Clicker::save() {
   JsonDocument d;
-  JsonArray a = d["addr"].to<JsonArray>();
-  for (int i = 0; i < 6; i++) a.add(addr[i]);
-  d["type"] = addrType;
-  d["name"] = name;
+  JsonArray list = d["clickers"].to<JsonArray>();
+  for (Remote &r : remotes) {
+    if (!r.used) continue;
+    JsonObject c = list.add<JsonObject>();
+    JsonArray a = c["addr"].to<JsonArray>();
+    for (int k = 0; k < 6; k++) a.add(r.addr[k]);
+    c["type"] = r.type;
+    c["name"] = r.name;
+    r.saved = true;
+  }
   File f = LittleFS.open("/data/clicker.json", "w");
   if (!f) return;
   serializeJson(d, f);
   f.close();
 }
 
+int Clicker::connected() const {
+  int n = 0;
+  for (const Remote &r : remotes) n += r.used && r.up;
+  return n;
+}
+
+int Clicker::known() const {
+  int n = 0;
+  for (const Remote &r : remotes) n += r.used;
+  return n;
+}
+
+void Clicker::pair() { pairUntil = millis() | 1; }
+
 void Clicker::forget() {
-  known = false;
-  seenOne = false;
+  {
+    BluetoothLock l;
+    gap_auto_connection_stop_all();
+    for (Remote &r : remotes)
+      if (r.used && r.handle != 0xFFFF) gap_disconnect(r.handle);
+  }
+  for (Remote &r : remotes) r = Remote();
   LittleFS.remove("/data/clicker.json");
-}
-
-// ---------------------------------------------------------------- connecting (second core)
-
-void Clicker::seen(const uint8_t *a, int type, const char *n) {
-  if (known || seenOne) return;  // paired already: only that clicker
-  memcpy(addr, a, 6);
-  addrType = type;
-  name = n && *n ? n : "clicker";
-  seenOne = true;
-}
-
-void Clicker::linkLost() {
-  if (linkUp) downSince = millis();
-  linkUp = false;
-  leConnected = false;
   statusDue = true;
 }
 
-void Clicker::linkMade() { leConnected = true; }
+// ---------------------------------------------------------------- pairing
 
-void Clicker::btLoop() {}  // (connecting moved to connectStep(): see there)
-
-// Connecting, one step per main-loop pass, never waiting: the library's connectBLE() waits up to 5 s,
-// and run from the second core its Bluetooth locks held up the panels' refresh (flicker). The library
-// finishes a connection by itself (pairing, the HID service, reports); this only starts it, by address,
-// and watches for it. Without a known clicker it scans, and hciEvent() notes one advertising HID.
-void Clicker::connectStep() {
-  unsigned long now = millis();
-  if (!btReady || linkUp) return;
-  // Listening for the clicker non-stop (100% of the time) made the radio draw current in bursts, which
-  // showed as a periodic flicker on the panels. So it listens 30 ms of every 300 ms (a waking clicker
-  // repeats itself, so it is still heard within a second or two), and after a minute without one, it
-  // tries every 10 s instead of every second.
-  unsigned long gap = (now - downSince > 60000) ? 10000 : 1000;
-  switch (state) {
-    case IDLE:
-      if (now - lastTry < gap) return;
-      lastTry = now;
-      if (known || seenOne) {
-        BluetoothLock l;
-        leConnected = false;
-        gap_set_connection_parameters(0x01E0, 0x0030, 6, 12, 0, 400, 2, 30);  // listen 30 of 300 ms
-        gap_connect(addr, (bd_addr_type_t)addrType);
-        state = CONNECTING;
-      } else {
-        BluetoothLock l;
-        gap_set_scan_params(1, 0x01E0, 0x0030, 0);  // active scan, 30 ms of every 300 ms
-        gap_start_scan();
-        state = SCANNING;
-      }
-      stateAt = now;
-      break;
-    case SCANNING:
-      if (seenOne || now - stateAt > 10000) {
-        BluetoothLock l;
-        gap_stop_scan();
-        state = IDLE;
-        lastTry = 0;  // connect at once if one was seen
-      }
-      break;
-    case CONNECTING:
-      if (leConnected) {  // the link is up; the library sets up pairing and the reports on its own
-        state = IDLE;
-        linkUp = true;
-        if (!known) {
-          known = true;
-          save();
-        }
-        statusDue = true;
-      } else if (now - stateAt > 6000) {  // asleep or away: try again in a moment
-        BluetoothLock l;
-        gap_connect_cancel();
-        state = IDLE;
-        if (!known) seenOne = false;  // never connected yet: look again
-      }
-      break;
-  }
-}
-
-// ---------------------------------------------------------------- presses (main core)
-
-void Clicker::pressed(unsigned long now) {
-  if (down) return;  // a held button may repeat its report
-  down = true;
-  longSent = false;
-  downAt = now;
-}
-
-void Clicker::released(unsigned long now) {
-  if (!down) return;
-  down = false;
-  if (longSent) {
-    presses = 0;
+void Clicker::seen(const uint8_t *a, int type, const char *n) {
+  // Only while listening for a new clicker, and only one at a time (its connection then pairs it)
+  if (!scanning || newOne || byAddr(a) >= 0) return;
+  for (Remote &r : remotes) {
+    if (r.used) continue;
+    r = Remote();
+    memcpy(r.addr, a, 6);
+    r.type = type;
+    r.name = n && *n ? n : "clicker";
+    r.used = true;
+    newOne = true;
     return;
   }
-  presses++;
-  upAt = now;
+}
+
+// Listening for a new clicker: with none known (the first one heard is paired), or for PAIR_MS after
+// pair(). Like connecting, it listens 30 ms of every 300 ms.
+void Clicker::scanStep() {
+  unsigned long now = millis();
+  if (pairUntil && now - pairUntil > PAIR_MS) pairUntil = 0;
+  bool want = (known() == 0 || pairUntil) && known() < MAX;
+  if (newOne) {  // seen() took one: connect to it (the chip pairs it), stop listening
+    newOne = false;
+    for (int i = 0; i < MAX; i++)
+      if (remotes[i].used && !remotes[i].saved && !remotes[i].addedAt) {
+        remotes[i].addedAt = now | 1;
+        watch(i);
+      }
+    pairUntil = 0;
+    want = false;
+  }
+  for (Remote &r : remotes)  // a new one that never connected (asleep again, or not a clicker): drop it
+    if (r.used && !r.saved && !r.up && r.addedAt && now - r.addedAt > NEW_MS) {
+      {
+        BluetoothLock l;
+        gap_auto_connection_stop((bd_addr_type_t)r.type, r.addr);
+        if (r.handle != 0xFFFF) gap_disconnect(r.handle);
+      }
+      r = Remote();
+    }
+  if (want && !scanning) {
+    BluetoothLock l;
+    gap_set_scan_params(1, 0x01E0, 0x0030, 0);
+    gap_start_scan();
+    scanning = true;
+  } else if (!want && scanning) {
+    BluetoothLock l;
+    gap_stop_scan();
+    scanning = false;
+  }
+}
+
+// ---------------------------------------------------------------- presses
+
+void Clicker::pressed(int i, unsigned long now) {
+  Remote &r = remotes[i];
+  if (r.down) return;  // a held button may repeat its report
+  r.down = true;
+  r.longSent = false;
+  r.downAt = now;
+}
+
+void Clicker::released(int i, unsigned long now) {
+  Remote &r = remotes[i];
+  if (!r.down) return;
+  r.down = false;
+  if (r.longSent) {
+    r.presses = 0;
+    return;
+  }
+  r.presses++;
+  r.upAt = now;
 }
 
 void Clicker::loop() {
-  connectStep();
+  if (!ready) return;
+  scanStep();
   unsigned long now = millis();
-  if (statusDue || linkUp != reported) {
+  bool unsaved = false;
+  for (Remote &r : remotes) unsaved |= r.used && r.up && !r.saved;
+  if (unsaved) save();  // a new clicker works: keep it
+  int n = connected();
+  if (statusDue || n != reported) {
     statusDue = false;
-    reported = linkUp;
-    if (status) status(linkUp, name);
+    reported = n;
+    std::string names;
+    for (const Remote &r : remotes)
+      if (r.used && r.up) names += (names.empty() ? "" : ", ") + r.name;
+    if (status) status(n, names);
   }
-  if (down && !longSent && now - downAt >= LONG_MS) {
-    longSent = true;
-    presses = 0;
-    if (act) act("long");
-  }
-  if (down && now - downAt > 5000) down = false;  // a release that never came
-  if (!down && presses > 0 && now - upAt >= DOUBLE_MS) {
-    const char *what = presses >= 2 ? "double" : "single";
-    presses = 0;
-    if (act) act(what);
+  for (Remote &r : remotes) {
+    if (!r.used) continue;
+    if (r.down && !r.longSent && now - r.downAt >= LONG_MS) {
+      r.longSent = true;
+      r.presses = 0;
+      if (act) act("long");
+    }
+    if (r.down && now - r.downAt > 5000) r.down = false;  // a release that never came
+    if (!r.down && r.presses > 0 && now - r.upAt >= DOUBLE_MS) {
+      const char *what = r.presses >= 2 ? "double" : "single";
+      r.presses = 0;
+      if (act) act(what);
+    }
   }
 }

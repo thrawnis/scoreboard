@@ -85,11 +85,15 @@ void Display::message(Canvas &cv, const std::string &top, const std::string &bot
 
 void Display::render(app::App &app, const NetInfo &net, double mono, Canvas &cv) {
   frame(app, net, mono, cv);
-  // The clicker is connected: a dim blue dot in the bottom-right corner, inside the case's edge (when that
-  // pixel is free: full-width text such as SIDE OUT uses it)
+  // A dim blue dot for each connected clicker (up to 4), from the bottom-right corner leftwards, inside the
+  // case's edge (each only where its pixel is free: full-width text such as SIDE OUT uses them)
   cv.ox = cv.oy = 0;
-  const int x = 62, y = 30;  // the frame's row 30 shows as the board's second-to-last row
-  if (app.clickerOn && mono >= testUntil && cv.px[y * Canvas::W + x] == 0) cv.set(x, y, scale(0x0030C0, pct));
+  const int y = 30;  // the frame's row 30 shows as the board's second-to-last row
+  if (mono >= testUntil)
+    for (int i = 0; i < std::min(app.clickerCount, 4); i++) {
+      int x = 62 - 2 * i;
+      if (cv.px[y * Canvas::W + x] == 0) cv.set(x, y, scale(0x0030C0, pct));
+    }
 }
 
 void Display::frame(app::App &app, const NetInfo &net, double mono, Canvas &cv) {

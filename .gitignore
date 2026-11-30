@@ -13,3 +13,7 @@ wifi.json
 # the board's runtime state (current match, history with player names, settings, remembered names):
 # written by the board itself, private, and copying it back would overwrite the board's real state
 data/
+# build outputs of the Arduino version: the firmware, the host test program and its pictures
+arduino/scoreboard/build/
+arduino/hosttest/hostapp
+arduino/hosttest/out/
