@@ -8,6 +8,7 @@
 #include <BluetoothLock.h>
 #include <LittleFS.h>
 #include <btstack.h>
+#include <stdarg.h>
 
 #include "json.h"
 
@@ -15,6 +16,18 @@ static Clicker *self = nullptr;
 static BluetoothHCI hci;  // the core's start-up of the Bluetooth chip
 static btstack_packet_callback_registration_t hciReg, smReg;
 static uint8_t descriptors[Clicker::MAX * 300];  // the HID clients' report descriptors (shared)
+
+// A log of Bluetooth events, written in the Bluetooth context and printed on serial by the main loop
+static char logLines[16][80];
+static volatile uint32_t logHead = 0;
+static uint32_t logShown = 0;
+static void blog(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(logLines[logHead % 16], sizeof(logLines[0]), fmt, ap);
+  va_end(ap);
+  logHead++;
+}
 
 static int byHandle(uint16_t h) {
   for (int i = 0; i < Clicker::MAX; i++)
@@ -42,6 +55,7 @@ static void gattEvent(uint8_t, uint16_t, uint8_t *packet, uint16_t) {
     case GATTSERVICE_SUBEVENT_HID_SERVICE_CONNECTED: {
       int i = byCid(gattservice_subevent_hid_service_connected_get_hids_cid(packet));
       if (i < 0) return;
+      blog("clicker %d: HID service status %d", i, gattservice_subevent_hid_service_connected_get_status(packet));
       if (gattservice_subevent_hid_service_connected_get_status(packet) == ERROR_CODE_SUCCESS) {
         self->remotes[i].up = true;
       } else {
@@ -85,8 +99,9 @@ static void startHid(uint16_t handle) {
   int i = byHandle(handle);
   if (i < 0 || self->remotes[i].cid) return;
   uint16_t cid = 0;
-  if (hids_host_connect(handle, gattEvent, HID_PROTOCOL_MODE_REPORT, &cid) == ERROR_CODE_SUCCESS)
-    self->remotes[i].cid = cid;
+  uint8_t st = hids_host_connect(handle, gattEvent, HID_PROTOCOL_MODE_REPORT, &cid);
+  blog("clicker %d: HID connect %d", i, st);
+  if (st == ERROR_CODE_SUCCESS) self->remotes[i].cid = cid;
 }
 
 static void smEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
@@ -98,13 +113,31 @@ static void smEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
     case SM_EVENT_NUMERIC_COMPARISON_REQUEST:
       sm_numeric_comparison_confirm(sm_event_numeric_comparison_request_get_handle(packet));
       break;
-    case SM_EVENT_PAIRING_COMPLETE:  // a first pairing: find its HID service
-      if (sm_event_pairing_complete_get_status(packet) == ERROR_CODE_SUCCESS)
-        startHid(sm_event_pairing_complete_get_handle(packet));
+    case SM_EVENT_PAIRING_COMPLETE: {  // a first pairing: find its HID service
+      uint16_t h = sm_event_pairing_complete_get_handle(packet);
+      uint8_t st = sm_event_pairing_complete_get_status(packet);
+      blog("clicker %d: pairing status %d reason %d", byHandle(h), st, sm_event_pairing_complete_get_reason(packet));
+      if (st == ERROR_CODE_SUCCESS)
+        startHid(h);
+      else
+        gap_disconnect(h);  // the auto connection tries again
       break;
-    case SM_EVENT_REENCRYPTION_COMPLETE:  // a known clicker back: the same
-      startHid(sm_event_reencryption_complete_get_handle(packet));
+    }
+    case SM_EVENT_REENCRYPTION_COMPLETE: {  // a known clicker back: the same
+      uint16_t h = sm_event_reencryption_complete_get_handle(packet);
+      uint8_t st = sm_event_reencryption_complete_get_status(packet);
+      int i = byHandle(h);
+      blog("clicker %d: re-encryption status %d", i, st);
+      if (st == ERROR_CODE_SUCCESS) {
+        startHid(h);
+      } else if (i >= 0) {
+        // The keys from the last pairing don't work (one side lost them): forget them, so the next
+        // connection pairs afresh, and let the auto connection try again.
+        gap_delete_bonding((bd_addr_type_t)self->remotes[i].type, self->remotes[i].addr);
+        gap_disconnect(h);
+      }
       break;
+    }
     default:
       break;
   }
@@ -115,6 +148,7 @@ static void hciEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
   uint8_t ev = hci_event_packet_get_type(packet);
   if (ev == HCI_EVENT_DISCONNECTION_COMPLETE) {
     int i = byHandle(hci_event_disconnection_complete_get_connection_handle(packet));
+    if (i >= 0) blog("clicker %d: disconnected, reason 0x%02x", i, hci_event_disconnection_complete_get_reason(packet));
     if (i >= 0) {
       Clicker::Remote &r = self->remotes[i];
       r.handle = 0xFFFF;
@@ -122,17 +156,26 @@ static void hciEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
       r.up = false;
       r.down = false;
       self->statusDue = true;
+      self->rewatch = true;  // BTstack stopped connecting: look for it (and any other missing one) again
     }
     return;
   }
   if (ev == HCI_EVENT_META_GAP && hci_event_gap_meta_get_subevent_code(packet) == GAP_SUBEVENT_LE_CONNECTION_COMPLETE) {
-    if (gap_subevent_le_connection_complete_get_status(packet) != ERROR_CODE_SUCCESS) return;
+    uint8_t st = gap_subevent_le_connection_complete_get_status(packet);
+    if (st != ERROR_CODE_SUCCESS) {
+      blog("connection failed, status 0x%02x", st);
+      self->rewatch = true;
+      return;
+    }
     bd_addr_t a;
     gap_subevent_le_connection_complete_get_peer_address(packet, a);
     int i = byAddr(a);
+    blog("clicker %d: connected (%s)", i, bd_addr_to_str(a));
     if (i < 0) return;
     hci_con_handle_t h = gap_subevent_le_connection_complete_get_connection_handle(packet);
     self->remotes[i].handle = h;
+    self->remotes[i].linkedAt = millis();
+    self->rewatch = true;  // BTstack stops connecting after any connection: the other clickers still need it
     sm_request_pairing(h);  // pairs a new clicker, re-encrypts a known one; smEvent goes on from there
     return;
   }
@@ -160,6 +203,16 @@ static void hciEvent(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
   if (hidService) {
     bd_addr_t a;
     gap_event_advertising_report_get_address(packet, a);
+    static uint8_t logged[8][6];  // each advertiser logged once (the last 8)
+    static int nLogged = 0;
+    bool fresh = true;
+    for (int k = 0; k < 8 && k < nLogged; k++) fresh &= memcmp(logged[k], a, 6) != 0;
+    if (fresh) {
+      memcpy(logged[nLogged++ % 8], a, 6);
+      int known = byAddr(a);
+      blog("heard %s (%s, type %d)%s", name[0] ? name : "?", bd_addr_to_str(a),
+           gap_event_advertising_report_get_address_type(packet), known >= 0 ? " = a known clicker" : "");
+    }
     self->seen(a, gap_event_advertising_report_get_address_type(packet), name);
   }
 }
@@ -200,6 +253,7 @@ void Clicker::begin(std::function<void(const char *)> a, std::function<void(int,
 }
 
 void Clicker::watch(int i) {
+  blog("clicker %d: waiting for %s (%s)", i, remotes[i].name.c_str(), bd_addr_to_str(remotes[i].addr));
   BluetoothLock l;
   gap_auto_connection_start((bd_addr_type_t)remotes[i].type, remotes[i].addr);
 }
@@ -367,6 +421,34 @@ void Clicker::released(int i, unsigned long now) {
 
 void Clicker::loop() {
   if (!ready) return;
+  if (logHead - logShown > 16) logShown = logHead - 16;  // older lines were overwritten
+  while (logShown != logHead) {
+    Serial.printf("bt: %s\r\n", logLines[logShown % 16]);
+    logShown++;
+  }
+  // BTstack's auto connection stops after every connection (hci.c: le_connecting_request = IDLE) and doesn't
+  // restart after a disconnection: start it again for the saved clickers that aren't linked. Nothing to do
+  // (no listening, no flicker risk) once every clicker is connected.
+  if (rewatch) {
+    rewatch = false;
+    int n = 0;
+    BluetoothLock l;
+    for (int i = 0; i < MAX; i++)
+      if (remotes[i].used && remotes[i].handle == 0xFFFF) {
+        gap_auto_connection_start((bd_addr_type_t)remotes[i].type, remotes[i].addr);
+        n++;
+      }
+    if (n) blog("looking for %d clicker%s", n, n == 1 ? "" : "s");
+  }
+  for (int i = 0; i < MAX; i++) {  // linked but not working after 10 s: drop it, the auto connection retries
+    Remote &r = remotes[i];
+    if (r.used && r.handle != 0xFFFF && !r.up && r.linkedAt && millis() - r.linkedAt > 10000) {
+      r.linkedAt = 0;
+      blog("clicker %d: linked but no HID after 10 s, dropping", i);
+      BluetoothLock l;
+      gap_disconnect(r.handle);
+    }
+  }
   scanStep();
   unsigned long now = millis();
   bool unsaved = false;

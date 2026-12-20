@@ -81,6 +81,13 @@ setup step it made) and does the double press instead, so the serving team's poi
 (`redouble` in `clicker.cpp` and `App::clickerPress`). A side-out or the second server's turn blinks the new
 serving team's box; an undo stops whatever animation was playing.
 
+BTstack's auto connection stops after every connection and doesn't restart after a disconnection, so after
+each one the board starts it again for every saved clicker that isn't linked: that's what lets a second
+clicker connect while the first is, and a clicker reconnect after it slept. If a pairing or re-encryption
+fails, or a clicker links but its HID service doesn't come up within 10 s, the board drops it (forgetting
+keys that no longer match) and tries again. Bluetooth events are logged on serial as `bt: ...` lines, and
+`status` lists each paired clicker's address and state.
+
 While a paired clicker isn't connected (asleep, say), the board listens for it 60 ms of every 300 ms (it was
 30 ms; listening non-stop made the panels flicker). If the panels flicker while a clicker is away, set it
 back in `clicker.cpp` (`gap_set_connection_parameters`).

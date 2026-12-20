@@ -332,6 +332,13 @@ static void command(String line) {
                    (clicker.pairing() ? ", pairing" : "")).c_str(),
                   rp2040.getFreeHeap(), millis() / 1000, why >= 0 && why < 8 ? REASONS[why] : "?",
                   panelsReady ? (unsigned long)matrix->getFrameCount() : 0UL);
+    for (int i = 0; i < Clicker::MAX; i++) {
+      const Clicker::Remote &r = clicker.remotes[i];
+      if (r.used)
+        Serial.printf("clicker %d: %s %02X:%02X:%02X:%02X:%02X:%02X type %d %s\n", i, r.name.c_str(), r.addr[0],
+                      r.addr[1], r.addr[2], r.addr[3], r.addr[4], r.addr[5], r.type,
+                      r.up ? "connected" : r.handle != 0xFFFF ? "linked" : "not connected");
+    }
     const app::App::SaveStats &ss = theApp->saveStats;
     Serial.printf("saves %ld  last %.0f ms  slowest %.0f ms (%s)\n", ss.n, ss.lastMs, ss.maxMs,
                   ss.maxPath.empty() ? "-" : ss.maxPath.c_str());

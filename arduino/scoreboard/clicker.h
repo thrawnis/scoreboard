@@ -46,6 +46,7 @@ class Clicker {
     volatile bool up = false;           // its HID reports are coming in
     bool saved = false;
     unsigned long addedAt = 0;  // a new one: dropped if it doesn't connect within NEW_MS
+    volatile unsigned long linkedAt = 0;  // when its link came up (0: not waiting for its HID service)
     // press pattern
     volatile bool down = false, longSent = false;
     bool singleSent = false;  // the first press of a possible double has been acted on already
@@ -56,6 +57,7 @@ class Clicker {
   void pressed(int i, unsigned long now);
   void released(int i, unsigned long now);
   volatile bool statusDue = false;
+  volatile bool rewatch = false;  // a connection came or went: restart connecting to the missing clickers
 
  private:
   std::function<void(const char *)> act;
