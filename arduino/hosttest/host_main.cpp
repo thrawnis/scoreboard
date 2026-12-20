@@ -3,7 +3,7 @@
 // and the C++ app through exactly the same moments.
 //   {"op": "init", "dir": "...", "t": WALL, "m": MONO}
 //   {"op": "req", "method": "POST", "path": "/api/rally", "query": {...}, "body": "raw text", "t": .., "m": ..}
-//   {"op": "tick", "t": .., "m": ..}        {"op": "watch"}
+//   {"op": "tick", "t": .., "m": ..}        {"op": "watch"}        {"op": "press", "p": "single"}
 // Reply: {"code": 200, "ctype": "...", "text": "the reply's body"}
 #include "../scoreboard/json.h"
 
@@ -115,6 +115,12 @@ int main() {
         rows.add(std::string(hex));
       }
       out["turn"] = disp.startTurn;
+    } else if (op == "press") {  // a clicker press: {"op": "press", "p": "single" | "double" | "long"}
+      a->clickerPress((in["p"] | std::string("single")).c_str());
+      out["setup"] = a->clickerSetup();
+      out["note"] = a->note.top;
+    } else if (op == "setup") {
+      out["setup"] = a->clickerSetup();
     } else if (op == "celebrate") {
       out["n"] = a->celebrate.n;
       out["tm"] = a->celebrate.tm;

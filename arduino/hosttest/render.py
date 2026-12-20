@@ -114,6 +114,8 @@ def scenario(name, steps):
     for s in steps:
         if s[0] == "api":
             b.api(s[1], s[2] if len(s) > 2 else {})
+        elif s[0] == "press":  # a clicker press: single, double or long
+            b.send({"op": "press", "p": s[1]})
         elif s[0] == "wait":
             b.wait(s[1])
         elif s[0] == "frame":
@@ -157,6 +159,13 @@ def main():
     scenario("match_over", [("api", "/api/match", {"cfg": {"sport": "pickleball", "scoring": "rally", "points": 11},
                                                    "teams": T2}), ("wait", 3)] +
              [("api", "/api/rally", {"team": 1})] * 11 + [("wait", 3)] + [("frame",), ("wait", 1.5)] * 4)
+    # the clicker's setup before the first rally: the players' places (press: next, hold: back), a double press,
+    # then the serving team (press: swap), a double press to play. No score while it's on.
+    scenario("setup", [("api", "/api/match", {"cfg": {"sport": "pickleball", "mode": "doubles"}, "teams": T2}),
+                       ("wait", 3), ("frame",), ("press", "single"), ("wait", 0.5), ("frame",),
+                       ("press", "single"), ("press", "single"), ("press", "single"), ("press", "single"), ("frame",),
+                       ("press", "double"), ("wait", 0.5), ("frame",), ("press", "single"), ("frame",),
+                       ("press", "double"), ("wait", 0.3), ("frame",), ("wait", 1.2), ("frame",)])
     for p in problems:
         print("PROBLEM:", p)
     print("%d problems" % len(problems))

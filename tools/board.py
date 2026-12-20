@@ -17,6 +17,8 @@ The Arduino firmware and its tests (on this computer):
   board.py host-build            build the C++ app for this computer (arduino/hosttest/hostapp)
   board.py difftest [N] [SEED]   the C++ app against the Python app, N rounds of random requests
   board.py render                draw the board's screens and check them (pictures in arduino/hosttest/out)
+  board.py clicker-test          the clicker's setup steps, instant presses and undo, on the C++ app
+  board.py fw-deploy             embed the web app, build the firmware (one retry) and flash it if it built
   board.py host-run FILE         feed a file of request lines to the C++ app
   board.py web-check             the web app's script through node --check
   board.py web-shot NAME [H] [JS]  the web app in headless Firefox with the board's real state (tools/out)
@@ -543,6 +545,30 @@ def host_build():
     return run(["g++", "-std=c++17", "-O0", "-w", "-I", JSONLIB] + src + ["-o", HOSTAPP])
 
 
+def fw_build(sketch):
+    """Build the Arduino firmware (arduino-cli, from ~/.local/bin too); 0 if it built."""
+    env_path = os.path.expanduser("~/.local/bin")
+    if env_path not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = env_path + os.pathsep + os.environ.get("PATH", "")
+    # The Bluetooth library with room for 4 clickers (arduino/tools/btstack_pools.py): the link line
+    # takes build.libpicow relative to the core's lib/rp2350 folder.
+    btlib = os.path.join(ARDUINO, "btlib", "liblwip-bt.a")
+    core_lib = os.path.expanduser("~/.arduino15/packages/rp2040/hardware/rp2040/6.4.0/lib/rp2350")
+
+    def compile_fw():
+        props = ["--build-property", "build.libpicow=" + os.path.relpath(btlib, core_lib)] if os.path.exists(btlib) else []
+        return run(["arduino-cli", "compile", "-b",
+                    "rp2040:rp2040:rpipico2w:ipbtstack=ipv4btcble,flash=4194304_1048576,freq=150"] + props +
+                   ["--output-dir", os.path.join(sketch, "build"), sketch])
+    if not os.path.exists(btlib):
+        # The tool takes its compiler flags from a sketch build: build once (with the core's own
+        # library, which fails at most on the clickers), then make the library and build again.
+        compile_fw()
+        if run([sys.executable, "-I", os.path.join(ARDUINO, "tools", "btstack_pools.py")], cwd=REPO):
+            return 1
+    return compile_fw()
+
+
 WEB = os.path.join(REPO, "www", "index.html")
 SHOTS = OUT
 
@@ -668,24 +694,24 @@ def main(argv):
     elif what == "unittest":  # the Python tests
         sys.exit(run([sys.executable, "-I", "-m", "unittest", "discover", "-s", "tests"] + rest, cwd=REPO))
     elif what == "fw-build":  # the Arduino firmware: fw-build [sketch dir]
-        sketch = rest[0] if rest else os.path.join(ARDUINO, "scoreboard")
-        # The Bluetooth library with room for 4 clickers (arduino/tools/btstack_pools.py): the link line
-        # takes build.libpicow relative to the core's lib/rp2350 folder.
-        btlib = os.path.join(ARDUINO, "btlib", "liblwip-bt.a")
-        core_lib = os.path.expanduser("~/.arduino15/packages/rp2040/hardware/rp2040/6.4.0/lib/rp2350")
-
-        def compile_fw():
-            props = ["--build-property", "build.libpicow=" + os.path.relpath(btlib, core_lib)] if os.path.exists(btlib) else []
-            return run(["arduino-cli", "compile", "-b",
-                        "rp2040:rp2040:rpipico2w:ipbtstack=ipv4btcble,flash=4194304_1048576,freq=150"] + props +
-                       ["--output-dir", os.path.join(sketch, "build"), sketch])
-        if not os.path.exists(btlib):
-            # The tool takes its compiler flags from a sketch build: build once (with the core's own
-            # library, which fails at most on the clickers), then make the library and build again.
-            compile_fw()
-            if run([sys.executable, "-I", os.path.join(ARDUINO, "tools", "btstack_pools.py")], cwd=REPO):
-                sys.exit("btstack_pools.py failed")
-        sys.exit(compile_fw())
+        sys.exit(fw_build(rest[0] if rest else os.path.join(ARDUINO, "scoreboard")))
+    elif what == "fw-deploy":  # the web app embedded, the firmware built (one retry), flashed only if it built
+        if run([sys.executable, "-I", os.path.join(ARDUINO, "tools", "embed_www.py")], cwd=REPO):
+            sys.exit("embed_www.py failed")
+        sketch = os.path.join(ARDUINO, "scoreboard")
+        uf2 = os.path.join(sketch, "build", "scoreboard.ino.uf2")
+        rc = fw_build(sketch)
+        if rc:  # the compiler on this PC sometimes crashes (internal compiler error): once more
+            print("build failed; trying once more")
+            rc = fw_build(sketch)
+        if rc:
+            sys.exit("build failed: nothing flashed")
+        uf2_touch()
+        flash(uf2)
+    elif what == "clicker-test":  # the clicker's setup, instant presses and undo, on the C++ app
+        if host_build():
+            sys.exit("build failed")
+        sys.exit(run([sys.executable, "-I", os.path.join(ARDUINO, "hosttest", "clicker_test.py")], cwd=REPO))
     elif what == "bt-pools":  # the Bluetooth library with room for 4 clickers (arduino/btlib)
         sys.exit(run([sys.executable, "-I", os.path.join(ARDUINO, "tools", "btstack_pools.py")], cwd=REPO))
     elif what == "git":  # git in the repo: git <args...>

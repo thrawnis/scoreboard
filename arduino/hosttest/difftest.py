@@ -124,7 +124,8 @@ class Pair:
                 if isinstance(d, dict):
                     d.pop("clicker", None)  # the Bluetooth clicker, the captive portal and the
                     d.pop("captive", None)  # remembered settings per sport exist only in the C++
-                    d.pop("last_cfg", None)  # version
+                    d.pop("last_cfg", None)  # version, as does the clicker's setup step
+                    d.pop("remote_setup", None)
             r = same(a, b)
             if r is not True:
                 raise AssertionError("%s %s %s: differs at %s\npython: %s\nc++:    %s" % (
