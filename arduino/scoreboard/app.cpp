@@ -844,9 +844,9 @@ string App::clickerAction(const char *pattern) {
 
 string App::clickerEndpoint(const string &action) {
   // "serving" / "receiving" as the team's /api/w/ action ("a" or "b") for the game as it stands. Games
-  // without a serve (the timed ones) use the remote's team as the "serving" one.
+  // without a serve (the timed ones): a press is Team A's, a double press Team B's.
   if (action != "serving" && action != "receiving") return action;
-  int t = remoteTeam();
+  int t = 0;
   if (match && string(match->game->layout()) != "timed") t = match->game->serving;
   if (action == "receiving") t = 1 - t;
   return t ? "b" : "a";

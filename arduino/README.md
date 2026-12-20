@@ -74,8 +74,8 @@ The clicker code talks to BTstack directly (`clicker.cpp`): the core's HID libra
 The AB Shutter3's two buttons send the same key, so presses are told apart by pattern: **one press**, a
 **double press** (two within 0.4 s) and a **long press** (held 0.7 s). They do the same on every clicker,
 and can't be changed: a press is a point for the **serving** team, a double press a point for the
-**receiving** team, and holding the button undoes. (Timed games have no serve: there the press scores for
-the remote's team from Settings, the double press for the other.) A single press acts at once, on its
+**receiving** team, and holding the button undoes. (Timed games have no serve: there a press scores for
+Team A, a double press for Team B.) A single press acts at once, on its
 release; if a second press follows within 0.4 s, the board takes the single press back (the point, or the
 setup step it made) and does the double press instead, so the serving team's points show without waiting
 (`redouble` in `clicker.cpp` and `App::clickerPress`). A side-out or the second server's turn blinks the new
