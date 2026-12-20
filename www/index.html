@@ -695,6 +695,7 @@ function setState(st) {
   S = st;
   applyColors(st.colors);
   render();
+  renderClicker();  // Settings' clicker list: pairing and removing finish on the board a moment later
   const g = st.match?.game;
   const call = g ? g.call + "|" + g.scores : "";
   if (lastCall !== null && g && call !== prevCall) announce();
