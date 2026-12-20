@@ -19,15 +19,14 @@ const uint32_t SCORE = 0xFFC800, TIMER = 0xC8E8FF, NET = 0xFFFFFF, SERVER_BOX = 
                PLAYER = 0x707070, SERVER_NUM = 0xFFFFFF, GAMES = 0xFFFFFF, DOT_OFF = 0x282828, ALERT = 0xFFC800,
                QR_LIGHT = 0xA0A0A0;
 const int BOX_W = 22, BOX_H = 9;
-const double GLOW_SECS = 0.6, NOTICE_SECS = 2, FINISHED_IDLE_SECS = 180;
-const int GLOW_STEPS = 8, FRAMES = 6;
+const double GLOW_SECS = 1.0, NOTICE_SECS = 2, FINISHED_IDLE_SECS = 180, SERVE_FLASH_SECS = 0.9;
+const int GLOW_STEPS = 12, GLOW_TIMES = 2, FRAMES = 6;  // a point: the glow, GLOW_SECS each time
 const int OY[2] = {0, 32};
 
 // standard layout
 const int SCORE_X = 18, BOX_X = 37, NUM_X = 61, ROWS_Y[2] = {12, 22}, SINGLE_Y = 17, DOT_X[3] = {1, 4, 7}, DOT_Y = 10,
           NAME_CHARS = 5;
 // court view
-const int COURT_Y[2] = {0, 45}, COURT_H = 19, INFO_Y = 21, CALL_Y = 31;
 const int DOT_XS[2][3] = {{1, 4, 7}, {61, 58, 55}};
 
 uint32_t mix(uint32_t base, uint32_t peak, double amount) {
@@ -65,7 +64,7 @@ void Display::label(Canvas &cv, const Font &f, const std::string &text, double a
 
 double Display::glowAmount(int t) const {
   if (glowStep < 0 || glowTeam != t) return 0.0;
-  double left = 1 - (double)glowStep / GLOW_STEPS;
+  double left = 1 - (double)(glowStep % GLOW_STEPS) / GLOW_STEPS;
   return left * left;
 }
 
@@ -124,11 +123,16 @@ void Display::frame(app::App &app, const NetInfo &net, double mono, Canvas &cv) 
     message(cv, app.note.top, app.note.bottom, "", "", 0xFFFFFF, 0xFFFFFF);
     return;
   }
-  courtMode = meta["court"].is<const char *>() ? meta["court"].as<const char *>() : "over";
   team[0] = app::colorAt(meta["colors"], 0);
   team[1] = app::colorAt(meta["colors"], 1);
 
   // Scoring celebrations: a glow for an ordinary point, the full animation for a game, set or match.
+  if (app.undone != undoneSeen) {  // an undo: stop celebrating what was undone
+    undoneSeen = app.undone;
+    glowTeam = -1;
+    serveFlashTeam = -1;
+    anim.active = false;
+  }
   const app::Celebrate &c = app.celebrate;
   if (c.n != celebrated) {
     celebrated = c.n;
@@ -138,6 +142,11 @@ void Display::frame(app::App &app, const NetInfo &net, double mono, Canvas &cv) 
       noticeText = c.text;
       noticeTeam = c.tm;
       noticeUntil = mono + NOTICE_SECS;
+      glowTeam = -1;
+      if (animations) {  // and the new server's box blinks
+        serveFlashTeam = c.tm;
+        serveFlashStart = mono;
+      }
     } else if (animations && app.match) {
       if (c.level == "point") {
         anim.active = false;
@@ -161,7 +170,7 @@ void Display::frame(app::App &app, const NetInfo &net, double mono, Canvas &cv) 
   glowStep = -1;
   if (glowTeam >= 0) {
     int step = (int)((mono - glowStart) * GLOW_STEPS / GLOW_SECS);
-    if (step >= GLOW_STEPS)
+    if (step >= GLOW_STEPS * GLOW_TIMES)
       glowTeam = -1;
     else
       glowStep = step;
@@ -195,6 +204,7 @@ void Display::frame(app::App &app, const NetInfo &net, double mono, Canvas &cv) 
     return;
   }
   matchWinner = m->matchOver() ? m->matchWinner() : -1;
+  setupMode = app.setupStage();
   JsonDocument vd;
   double now = app.clock();
   m->view(now, vd.to<JsonObject>());
@@ -227,6 +237,10 @@ std::string Display::centerText(JsonObjectConst v, double now, int second, bool 
       return phase == 0 ? "MATCH" : phase == 1 ? "OVER" : "WINS";
     }
     return jstr(v["unit"]);
+  }
+  if (setupMode) {  // choosing the starting arrangement with the clicker: press for the next, double to play
+    color = (second % 2 == 0) ? 0xFFFFFF : 0x404040;
+    return "SETUP";
   }
   if (!noticeText.empty() && mono < noticeUntil) {
     color = team[noticeTeam];
@@ -335,14 +349,40 @@ void Display::splash(Canvas &cv, const std::string &key) {
 
 // ---------------------------------------------------------------- court view
 
+// A point's streak: a white light with a fading tail runs once round a box's border (clockwise from the
+// top-left corner, easing out), over `progress` 0..1.
+void Display::comet(Canvas &cv, int x, int y, int w, int h, uint32_t base, double progress) {
+  if (progress < 0 || progress >= 1) return;
+  int per = 2 * (w + h) - 4;  // the border's pixels
+  double ease = 1 - (1 - progress) * (1 - progress);
+  int head = (int)(ease * per);
+  const int TAIL = 14;
+  for (int i = 0; i < TAIL; i++) {
+    int k = ((head - i) % per + per) % per, px, py;
+    if (k < w) {
+      px = x + k, py = y;
+    } else if (k < w + h - 1) {
+      px = x + w - 1, py = y + (k - w + 1);
+    } else if (k < 2 * w + h - 2) {
+      px = x + w - 1 - (k - (w + h - 2)), py = y + h - 1;
+    } else {
+      px = x, py = y + h - 1 - (k - (2 * w + h - 3));
+    }
+    double a = 1 - (double)i / TAIL;
+    cv.fill(px, py, 1, 1, scale(mix(base, 0xFFFFFF, a * (1 - progress * 0.5)), pct));
+  }
+}
+
+// The court sports (pickleball, badminton), in play and in the clicker's setup: no drawn court, so it reads
+// the same from either end. At the top, the call (the serving team's score first, the server number) or,
+// in setup, the step's name. Per team, in a box of its colour on its own screen (A bottom, B top): "L" and
+// the player in the left court, "R" and the one on the right, the ball to the left of the server's letter.
+// At the bottom, the idle timer or a status (SETUP in setup), with each team's games won as dots.
 void Display::court(Canvas &cv, JsonObjectConst v, double now, int second, bool blink, const std::string &key) {
+  auto fy = [](int seen) { return (seen + 32) % 64; };  // a row as seen -> the frame buffer's row
   JsonVariantConst server = v["server"];
   bool hasServer = server.is<JsonArrayConst>();
-  std::string srvSide;
-  if (hasServer) {
-    for (JsonPairConst kv : v["courts"][server[0].as<int>()].as<JsonObjectConst>())
-      if (kv.value().as<int>() == server[1].as<int>()) srvSide = kv.key().c_str();
-  }
+  int srvTeam = hasServer ? server[0].as<int>() : -1, srvIdx = hasServer ? server[1].as<int>() : -1;
   int need = v["need"] | 0;
   uint32_t timerColor;
   std::string timerText = centerText(v, now, second, true, timerColor);  // the idle timer's slot
@@ -354,71 +394,65 @@ void Display::court(Canvas &cv, JsonObjectConst v, double now, int second, bool 
   auto shade = [&](int t) -> uint32_t {
     return (v["over"].as<bool>() && v["winner"].is<int>() && v["winner"].as<int>() == t && !blink) ? 0 : team[t];
   };
-  if (hasServer) {
-    int s = server[0].as<int>();
+  if (setupMode) {  // the clicker's setup: no score, the step's name
+    segs[0] = {setupMode == 1 ? "PLAYERS" : "SERVE", 0xFFFFFF};
+  } else if (hasServer) {
     int num = server[2].as<int>();
-    segs[0] = {jstr(big[s]), team[s]};
+    segs[0] = {jstr(big[srvTeam]), team[srvTeam]};
     segs[1] = {"-", TIMER};
-    segs[2] = {jstr(big[1 - s]), team[1 - s]};
+    segs[2] = {jstr(big[1 - srvTeam]), team[1 - srvTeam]};
     segs[3] = {num ? fmt("-%d", num) : "", 0xFFFFFF};
   } else {  // game over: the final score, A first
     segs[0] = {jstr(big[0]), shade(0)};
     segs[1] = {"-", TIMER};
     segs[2] = {jstr(big[1]), shade(1)};
-    segs[3] = {"", 0xFFFFFF};
   }
+  if (!setupMode && glowTeam >= 0)  // a point: the scorer's number flashes white, then fades back
+    for (auto &sg : segs)
+      if (!sg.text.empty() && sg.color == team[glowTeam]) sg.color = glowing(glowTeam, team[glowTeam]);
   int total = 0;
   for (auto &sg : segs) total += (int)sg.text.size();
   int x = (64 - 7 * total);
   x = x >= 0 ? x / 2 : -((-x + 1) / 2);  // Python's // (floor)
-  // drawing order as the court group: timer, dots, call, (frame, slots) per team, rings, dividers, net, balls
-  label(cv, FONT_6X10, timerText, 0.5, 0.0, 32, INFO_Y, timerColor);
-  for (int t = 0; t < 2; t++)
-    for (int i = 0; i < 3; i++)
-      if (i < need) cv.fill(DOT_XS[t][i], INFO_Y + 3, 2, 2, scale(i < v["won"][t].as<int>() ? team[t] : DOT_OFF, pct));
-  for (auto &sg : segs) {
-    label(cv, FONT_7X14B, sg.text, 0.0, 0.0, x, CALL_Y, sg.color);
+  for (auto &sg : segs) {  // digits on rows 1-10 as seen
+    if (!sg.text.empty()) label(cv, FONT_7X14B, sg.text, 0.0, 0.0, x, fy(-1), sg.color);
     x += 7 * (int)sg.text.size();
   }
-  int serveCol[2] = {-1, -1};
+  // as seen: each team's box (top row; 19 rows, inside the covered outer columns), its lines' text tops
+  const int BOX_Y[2] = {33, 12}, LINE_Y[2][2] = {{34, 42}, {13, 21}};
   for (int t = 0; t < 2; t++) {
-    int cy = COURT_Y[t];
-    // the team's court, in the team's colour, inside the covered outer columns (an outline with a black
-    // inside, as CircuitPython's _OutlineBox)
-    cv.fill(EDGE, cy, 64 - 2 * EDGE, COURT_H, scale(team[t], pct));
-    cv.fill(EDGE + 1, cy + 1, 64 - 2 * EDGE - 2, COURT_H - 2, 0);
-    // A's court has the net at its top edge (frame row 0), B's at its bottom edge (row 63); the baseline
-    // is the far end. Text is drawn from 4 rows above its anchor row to 1 below it.
-    int baseY = t == 0 ? cy + 15 : cy + 6, netY = t == 0 ? cy + 6 : cy + 15;
-    JsonArrayConst players = v["players"][t].as<JsonArrayConst>();
-    std::string slotText[2];
-    uint32_t slotColor[2] = {PLAYER, PLAYER};
-    int slotY[2] = {cy + 10, cy + 10};
-    for (const char *side : {"R", "L"}) {
-      // over: birds-eye (B's right-hand court on the viewer's left, A's on the right); mirror: flipped;
-      // same: every team's right court on the board's right
-      int rightCol = (courtMode == "same" || ((courtMode == "over") != (t == 1))) ? 1 : 0;
-      int col = std::string(side) == "R" ? rightCol : 1 - rightCol;
-      JsonVariantConst idxv = v["courts"][t][side];
-      bool hasIdx = !idxv.isNull();
-      int idx = idxv.as<int>();
-      bool active = hasIdx && hasServer && srvSide == side;
-      slotText[col] = hasIdx && idx < (int)players.size() ? jstr(players[idx]) : " ";
-      slotColor[col] = active ? SERVER_TEXT : PLAYER;
-      slotY[col] = active ? baseY : (hasServer ? netY : cy + 10);
-      if (active && hasServer && t == server[0].as<int>()) serveCol[t] = col;
+    int by = fy(BOX_Y[t]);
+    cv.outline(EDGE, by, 64 - 2 * EDGE, 19, scale(shade(t), pct));
+    double g = glowAmount(t);  // the point glow: a ring just inside the box
+    if (g) cv.outline(EDGE + 1, by + 1, 64 - 2 * EDGE - 2, 17, scale(mix(0, team[t], g), pct));
+    if (g) comet(cv, EDGE, by, 64 - 2 * EDGE, 19, team[t], std::fmod((monoNow - glowStart) / GLOW_SECS, 1.0));
+    if (t == serveFlashTeam && !setupMode) {  // a side-out: the new server's box blinks white 3 times
+      double e = monoNow - serveFlashStart;
+      if (e >= SERVE_FLASH_SECS)
+        serveFlashTeam = -1;
+      else if ((int)(e * 6 / SERVE_FLASH_SECS) % 2 == 0) {
+        cv.outline(EDGE, by, 64 - 2 * EDGE, 19, scale(0xFFFFFF, pct));
+        cv.outline(EDGE + 1, by + 1, 64 - 2 * EDGE - 2, 17, scale(team[t], pct));
+      }
     }
-    for (int col = 0; col < 2; col++) label(cv, FONT_5X7, slotText[col], 0.5, 0.5, 16 + 32 * col, slotY[col], slotColor[col]);
+    JsonArrayConst players = v["players"][t].as<JsonArrayConst>();
+    int line = 0, lines = (int)v["courts"][t].as<JsonObjectConst>().size();
+    for (const char *side : {"L", "R"}) {
+      JsonVariantConst idxv = v["courts"][t][side];
+      if (idxv.isNull()) continue;
+      int idx = idxv.as<int>();
+      int y = fy(lines == 1 ? BOX_Y[t] + 5 : LINE_Y[t][line++]);  // singles: the one line in the middle
+      bool serving = t == srvTeam && idx == srvIdx;
+      if (serving) icons::find(key).icon.draw(cv, 3, y + 1, pct);
+      label(cv, FONT_6X10, side, 0.0, 0.0, 13, y, team[t]);
+      label(cv, FONT_6X10, idx < (int)players.size() ? jstr(players[idx]) : " ", 0.0, 0.0, 23, y,
+            serving ? SERVER_TEXT : PLAYER);
+    }
   }
-  for (int t = 0; t < 2; t++) {  // the point glow: a ring just inside the court's line
-    double g = glowAmount(t);
-    if (g) cv.outline(EDGE + 1, COURT_Y[t] + 1, 64 - 2 * EDGE - 2, COURT_H - 2, scale(mix(0, team[t], g), pct));
-  }
-  for (int t = 0; t < 2; t++) cv.fill(32, COURT_Y[t], 1, COURT_H, scale(team[t], pct));  // service-court divider
-  cv.fill(EDGE, 0, 64 - 2 * EDGE, 1, scale(NET, pct));  // the net: where the courts meet
-  cv.fill(EDGE, 63, 64 - 2 * EDGE, 1, scale(NET, pct));
+  label(cv, FONT_6X10, timerText, 0.5, 0.0, 32, fy(52), timerColor);
   for (int t = 0; t < 2; t++)
-    if (serveCol[t] >= 0) icons::find(key).icon.draw(cv, 32 * serveCol[t] + 12, t == 0 ? COURT_Y[t] + 2 : COURT_Y[t] + 9, pct);
+    for (int i = 0; i < 3; i++)
+      if (i < need) cv.fill(DOT_XS[t][i], fy(55), 2, 2, scale(i < v["won"][t].as<int>() ? team[t] : DOT_OFF, pct));
 }
 
 // ---------------------------------------------------------------- standard layout

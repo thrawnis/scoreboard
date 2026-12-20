@@ -188,6 +188,21 @@ bool App::readJson(const string &path, JsonDocument &doc) {
 }
 
 void App::write(const string &path, const JsonDocument &doc) {
+  // How long saves take (a flash write that stalls the board long enough restarts it: see status)
+  struct Timer {
+    App &a;
+    const string &path;
+    double t0;
+    ~Timer() {
+      double ms = (a.mono() - t0) * 1000;
+      a.saveStats.n++;
+      a.saveStats.lastMs = ms;
+      if (ms > a.saveStats.maxMs) {
+        a.saveStats.maxMs = ms;
+        a.saveStats.maxPath = path;
+      }
+    }
+  } timer{*this, path, mono()};
   string tmp = path + ".tmp";
   JsonDocument out(doc);  // a copy: the timestamps become text (json.h); the original stays numbers
   fullPrecision(out.as<JsonVariant>());
@@ -539,6 +554,7 @@ App::Err App::event(JsonDocument &doc) {
     celebrate.level = "serve";
     celebrate.text = g.serving != wasServing ? "SIDE OUT" : "2ND SERVER";
   }
+  if (k == "u") undone++;  // the board stops celebrating what was undone
   if (g.switch_now && !m.matchOver()) {  // no reminder once the match is decided
     alert.on = true;
     alert.k = "switch";
@@ -599,8 +615,11 @@ App::Err App::newMatch(JsonObjectConst body) {
 
 string App::clickerContinue() {
   if (!match || !match->game->over()) return "";
+  backDoc.set(match->d);  // the finished match: holding the button first thing in the next setup goes back
+  backGame = -1;
   if (!match->matchOver()) {
     if (nextGame().code) return "";
+    backGame = match->cur()["id"].as<long>();
     return pyval::upper(match->game->unit()) + " " + std::to_string(match->cur()["n"].as<int>());
   }
   // A rematch: the same sport, settings and players; the first team serves first, as in a new match.
@@ -608,7 +627,188 @@ string App::clickerContinue() {
   body["cfg"] = match->d["cfg"];
   body["teams"] = match->d["teams"];
   body["first_serving"] = 0;
-  return newMatch(body.as<JsonObjectConst>()).code ? "" : "REMATCH";
+  if (newMatch(body.as<JsonObjectConst>()).code) return "";
+  backGame = match->cur()["id"].as<long>();
+  return "REMATCH";
+}
+
+bool App::clickerBack() {
+  // Back from a next game or rematch the clicker started, before anything in its setup was touched: the
+  // finished match as it was, with its final point undone.
+  if (backGame < 0 || !match || match->cur()["id"].as<long>() != backGame || setupTouched) return false;
+  backGame = -1;
+  JsonDocument doc;
+  doc.set(backDoc);
+  backDoc.clear();
+  auto m = std::make_unique<sports::Match>(std::move(doc));
+  if (!m->valid) return false;
+  match = std::move(m);
+  alert.on = false;
+  JsonDocument ev;
+  ev["k"] = "u";
+  event(ev);  // the final point undone (and the game's saved result with it)
+  changed(true);
+  boardNote("UNDO");
+  return true;
+}
+
+bool App::clickerSetup() { return setupStage() != 0; }
+
+int App::setupStage() {
+  if (!match || match->game->over() || !match->game->courts()) return 0;
+  const sports::Game &g = *match->game;
+  if (g.rallies || g.score(0) || g.score(1)) return 0;
+  long gid = match->cur()["id"].as<long>();
+  if (gid == setupDone) return 0;
+  if (gid != setupGame) {  // a new game's setup: the players as they are now, the first option
+    setupGame = gid;
+    setupOpt = 0;
+    setupTouched = false;
+    setupPlayers.clear();
+    for (JsonVariantConst t : match->teams())
+      for (JsonVariantConst p : t["players"].as<JsonArrayConst>()) setupPlayers.push_back(p | "");
+    static const int RIGHT[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+    for (int c = 0; c < 4 && g.doubles; c++)  // start from the courts as they are
+      if (RIGHT[c][0] == g.right[0] && RIGHT[c][1] == g.right[1]) setupOpt = c;
+    setupAt = setupOptions() > 1 ? 1 : 2;
+  }
+  return setupAt;
+}
+
+int App::setupLineups() {
+  // Team line-ups (who plays with whom, at which end), before the match's first game only: doubles, the 3
+  // pairings at both ends (6); singles, both ends (2). Later games keep the teams (1).
+  if (match->cur()["n"].as<int>() != 1) return 1;
+  JsonArrayConst t = match->teams();
+  int per = match->game->doubles ? 2 : 1;
+  if (t.size() != 2 || (int)t[0]["players"].size() != per || (int)t[1]["players"].size() != per ||
+      (int)setupPlayers.size() != 2 * per)
+    return 1;
+  return per == 2 ? 6 : 2;
+}
+
+int App::setupOptions() { return setupLineups() * (match->game->doubles ? 4 : 1); }
+
+void App::setupShow() {
+  // Player option setupOpt: the line-up (setupOpt / 4 in doubles), then who starts in each right court,
+  // in an order where each step changes one thing. The serving team stays as it is.
+  bool dbl = match->game->doubles;
+  int lineups = setupLineups(), courts = dbl ? 4 : 1;
+  int lineup = setupOpt / courts, c = setupOpt % courts;
+  if (lineups > 1) {
+    // the pairings of the players (A's, then B's, as they were), as team A's and team B's; odd: ends swapped
+    static const int PAIRS[3][4] = {{0, 1, 2, 3}, {0, 2, 3, 1}, {0, 3, 1, 2}};
+    static const int ONE[4] = {0, 1, 0, 0};
+    const int *q = dbl ? PAIRS[lineup / 2] : ONE;
+    bool swapEnds = lineup % 2 == 1;
+    JsonArray t = match->d["teams"].as<JsonArray>();
+    JsonArray first = t[swapEnds ? 1 : 0]["players"].as<JsonArray>();
+    JsonArray second = t[swapEnds ? 0 : 1]["players"].as<JsonArray>();
+    int per = dbl ? 2 : 1;
+    for (int i = 0; i < per; i++) {
+      first[i] = setupPlayers[q[i]];
+      second[i] = setupPlayers[q[per + i]];
+    }
+  }
+  static const int RIGHT[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+  setupPos(match->game->serving, RIGHT[c][0], RIGHT[c][1]);
+}
+
+void App::setupPos(int sv, int r0, int r1) {
+  // One entry in the game's log for the whole setup: replace the arrangement the last press set.
+  JsonArray events = match->d["cur"]["events"].as<JsonArray>();
+  if (events.size() && string(events[events.size() - 1]["k"] | "") == "pos") {
+    events.remove(events.size() - 1);
+    match->rebuild();
+  }
+  JsonDocument ev;
+  ev["k"] = "pos";
+  ev["sv"] = sv;
+  JsonArray rt = ev["rt"].to<JsonArray>();
+  rt.add(r0);
+  rt.add(r1);
+  event(ev);
+}
+
+void App::clickerPress(const char *pattern) {
+  poke++;  // wakes a board dimmed for being idle
+  // A single press acts at once; a second press right after it makes it a double press ("redouble"): take
+  // back what the single did, then do the double press.
+  int took = lastSingle;
+  lastSingle = SINGLE_NONE;
+  if (!strcmp(pattern, "redouble")) {
+    if (took == SINGLE_POINT) {
+      JsonDocument q;
+      q.to<JsonObject>();
+      handle("POST", "/api/w/undo", q.as<JsonObjectConst>(), "");
+    } else if (took == SINGLE_OPTION) {
+      int n = setupOptions();
+      setupOpt = (setupOpt + n - 1) % n;
+      setupShow();
+    } else if (took == SINGLE_SERVE) {
+      setupPos(1 - match->game->serving, match->game->right[0], match->game->right[1]);
+    } else if (took == SINGLE_CONTINUE) {
+      return;  // the single started the next game (or a rematch): a double press does the same
+    }
+    pattern = "double";
+  }
+  bool single = !strcmp(pattern, "single"), dbl = !strcmp(pattern, "double"), hold = !strcmp(pattern, "long");
+  int stage = setupStage();
+  if (stage && hold && clickerBack()) return;
+  if (stage) setupTouched = true;
+  if (stage == 1) {  // the players' places: press for the next option, hold for the one before, double: next step
+    int n = setupOptions();
+    if (single || hold) {
+      setupOpt = (setupOpt + (single ? 1 : n - 1)) % n;
+      setupShow();
+      if (single) lastSingle = SINGLE_OPTION;
+    } else if (dbl) {
+      setupAt = 2;
+      version++;
+    }
+    return;
+  }
+  if (stage == 2) {  // the serving team: press to swap, double to play, hold: back to the players
+    const sports::Game &g = *match->game;
+    if (single) {
+      setupPos(1 - g.serving, g.right[0], g.right[1]);
+      lastSingle = SINGLE_SERVE;
+    } else if (dbl) {
+      setupDone = setupGame;
+      version++;
+      boardNote("PLAY");
+    } else if (hold && setupOptions() > 1) {
+      setupAt = 1;
+      version++;
+    }
+    return;
+  }
+  // The board says what happened when it isn't plain from the score: UNDO, REMATCH, GAME 2, NO MATCH.
+  string action = clickerAction(pattern);
+  if (action == "none") return;
+  if (action == "undo" && match && match->game->courts() && !match->game->over() && !match->game->rallies &&
+      match->cur()["id"].as<long>() == setupDone) {
+    setupDone = -1;  // held before the first rally: back to the setup's serve step, keeping the arrangement
+    setupAt = 2;
+    version++;
+    return;
+  }
+  if (action != "undo") {
+    string did = clickerContinue();  // game or match over: carry on
+    if (!did.empty()) {
+      boardNote(did);
+      if (single) lastSingle = SINGLE_CONTINUE;
+      return;
+    }
+  }
+  JsonDocument q;
+  q.to<JsonObject>();
+  Reply r = handle("POST", "/api/w/" + clickerEndpoint(action), q.as<JsonObjectConst>(), "");
+  if (single && r.code == 200) lastSingle = SINGLE_POINT;
+  if (r.code == 200 && action == "undo")
+    boardNote("UNDO");
+  else if (r.code != 200 && !match)
+    boardNote("NO", "MATCH");
 }
 
 App::Err App::nextGame() {
@@ -667,6 +867,7 @@ void App::buildState(JsonObject out) {
     o["connected"] = c.up;
   }
   out["captive"] = captive();
+  out["remote_setup"] = setupStage();  // the clicker's setup step: 0 (none), 1 players, 2 serve (C++ only)
   out["last_cfg"] = meta["last_cfg"];  // each sport's settings as last played (null before any match)
   out["v"] = version;
   out["now"] = now;

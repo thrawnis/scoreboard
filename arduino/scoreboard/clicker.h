@@ -48,6 +48,7 @@ class Clicker {
     unsigned long addedAt = 0;  // a new one: dropped if it doesn't connect within NEW_MS
     // press pattern
     volatile bool down = false, longSent = false;
+    bool singleSent = false;  // the first press of a possible double has been acted on already
     volatile int presses = 0;
     volatile unsigned long downAt = 0, upAt = 0;
   } remotes[MAX];

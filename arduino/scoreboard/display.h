@@ -42,9 +42,11 @@ class Display {
  private:
   uint32_t team[2] = {0xFF3000, 0x0090FF};
   double monoNow = 0;  // the frame's monotonic time
-  std::string courtMode = "over";
   int celebrated = 0;
   int glowTeam = -1;
+  int undoneSeen = 0;  // App::undone as last seen
+  int serveFlashTeam = -1;  // a side-out: the new serving team's box blinks
+  double serveFlashStart = 0;
   double glowStart = 0;
   int glowStep = -1;
   std::string noticeText;
@@ -56,6 +58,7 @@ class Display {
   int lastPoke = 0;
   double lastActive = 0;
   int matchWinner = -1;  // once the match is over: the winning team (-1: a tie)
+  int setupMode = 0;  // the clicker's setup step (App::setupStage): its name for the score, SETUP for the timer
   void frame(app::App &app, const NetInfo &net, double mono, Canvas &cv);
   long splashMatch = -1;
   double splashUntil = 0;
@@ -78,6 +81,7 @@ class Display {
   void label(Canvas &cv, const Font &f, const std::string &text, double ax, double ay, int x, int y, uint32_t color);
   void startScreen(Canvas &cv, const NetInfo &net, double mono);
   void splash(Canvas &cv, const std::string &key);
+  void comet(Canvas &cv, int x, int y, int w, int h, uint32_t base, double progress);
   void court(Canvas &cv, JsonObjectConst v, double now, int second, bool blink, const std::string &key);
   void standard(Canvas &cv, JsonObjectConst v, double now, int second, bool blink, const std::string &key);
   void timed(Canvas &cv, JsonObjectConst v, bool blink);

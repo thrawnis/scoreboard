@@ -28,8 +28,9 @@ the panel driver with its refresh in RAM and a slower data clock) and `btlib/lib
 ## Building and flashing
 
 `tools/board.py` (in the repo root) does all of the below in one command each, on Linux: `board.py gen`,
-`board.py fw-build`, `board.py flash-arduino arduino/scoreboard/build/scoreboard.ino.uf2`, plus the tests
-(`difftest`, `render`, `unittest`) and the board's serial console (`status`, `cmd ...`). `board.py help`
+`board.py fw-build`, `board.py flash-arduino arduino/scoreboard/build/scoreboard.ino.uf2`, or all at once
+`board.py fw-deploy` (embeds the web app, builds with one retry, as the compiler sometimes crashes, and
+flashes only a firmware that built), plus the tests (`difftest`, `render`, `clicker-test`, `unittest`) and the board's serial console (`status`, `cmd ...`). `board.py help`
 lists everything. By hand:
 
 Needs `arduino-cli` with the `rp2040:rp2040` core (Earle Philhower's, 6.4 or later) and the libraries
@@ -74,8 +75,45 @@ The AB Shutter3's two buttons send the same key, so presses are told apart by pa
 **double press** (two within 0.4 s) and a **long press** (held 0.7 s). They do the same on every clicker,
 and can't be changed: a press is a point for the **serving** team, a double press a point for the
 **receiving** team, and holding the button undoes. (Timed games have no serve: there the press scores for
-the remote's team from Settings, the double press for the other.) A single press is applied 0.4 s after
-the release, once it's clear it wasn't a double press.
+the remote's team from Settings, the double press for the other.) A single press acts at once, on its
+release; if a second press follows within 0.4 s, the board takes the single press back (the point, or the
+setup step it made) and does the double press instead, so the serving team's points show without waiting
+(`redouble` in `clicker.cpp` and `App::clickerPress`). A side-out or the second server's turn blinks the new
+serving team's box; an undo stops whatever animation was playing.
+
+While a paired clicker isn't connected (asleep, say), the board listens for it 60 ms of every 300 ms (it was
+30 ms; listening non-stop made the panels flicker). If the panels flicker while a clicker is away, set it
+back in `clicker.cpp` (`gap_set_connection_parameters`).
+**The court sports on the board** (pickleball, badminton): no drawn court, so the board reads the same
+from either end. The call is at the top (the serving team's score first, then the server number). Each team
+has a box in its colour on its own screen (A's red at the bottom, B's blue at the top) listing **L** and the
+player in the left court, then **R** and the one on the right (singles: the one player, on the side the score
+gives), with the ball to the left of the server's letter. The idle timer or a status (SIDE OUT, GP...) is at
+the bottom, with each team's games won as dots. A point flashes a ring inside the scorer's box, sends a white streak round its border and flashes the
+scorer's number white, twice (1 s each); at the end of
+a game the winner's score and box blink. (Settings' "Court view on the board" no longer applies, so the web
+app hides it; the CircuitPython version still draws the court.)
+
+**Setting up a court game with the clicker** (pickleball and badminton): before a game's first rally the
+board is in setup, in two steps. Instead of the court and the score, each team's screen (A's at the bottom,
+B's at the top) lists **L** and the player starting in the left court, then **R** and the one on the right,
+in the team's colour, with the ball to the left of the first server's letter: it reads the same whichever way the board
+faces. The step's name is at the top and SETUP blinks at the bottom.
+
+1. **PLAYERS**: a press shows the next option for the players' places, holding the button the one before.
+   Before the match's first game the options include who plays with whom and at which end (doubles: the 3
+   pairings at both ends, each with the 4 ways to start in the right courts, 24 in all; singles: both
+   ends); later games keep the teams (4 options in doubles). Team names and colours stay with the ends: A's
+   red half at the bottom, B's blue half at the top. A double press goes on to step 2.
+2. **SERVE**: a press swaps the serving team (the player in its right court serves first). A double press
+   starts play (the board says PLAY); holding the button goes back to step 1.
+
+Holding the button before the first rally once play has started goes back to step 2, keeping the
+arrangement. When the clicker started this game (the next game, or a rematch) and nothing in its setup
+has been pressed yet, holding the button instead goes back to the finished game with its final point undone
+(the board says UNDO), so a stray press after the last point doesn't lock the result in. Setup starts over with every new game, rematch and new match (`App::setupStage`); the web
+app's own setup panel still works alongside it.
+
 Once a game is over, the next press (other than undo) starts the next game; once the match is over (the
 board cycles MATCH, OVER, the winner's name and WINS), a rematch with the same sport, settings and
 players. To change the players, start a new match in the web app. The board says what a press did when
@@ -104,7 +142,9 @@ nothing when the board has joined another network.
 
 ## Serial console (115200)
 
-`help`, `status` (also uptime, free RAM and why the board last restarted), `a` / `b`, `point` / `loss`,
+`help`, `status` (also uptime, free RAM, why the board last restarted, and how many flash saves there have
+been with the last and slowest one's time: a save slow enough would stall the board into a watchdog
+restart), `a` / `b`, `point` / `loss`,
 `u`, `press single|double|long` (as a clicker press), `api METHOD PATH [JSON]`, `snap`, `fill RRGGBB [secs]`, `pair`, `forget`, `reboot`, `bootloader`.
 
 ## Tests on the computer

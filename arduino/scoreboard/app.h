@@ -86,6 +86,7 @@ class App {
   // for the display and the clicker
   long version = 1;
   Celebrate celebrate;
+  int undone = 0;  // undos so far: the board stops a celebration when this changes (C++ only)
   Alert alert;
   std::unique_ptr<sports::Match> match;
   JsonDocument meta;
@@ -112,6 +113,16 @@ class App {
   // match with the same sport, settings and players (changing them is in the web app). True if it did.
   // What clickerContinue() did, for the board to say: "REMATCH", "GAME 2"..., or "" (nothing)
   string clickerContinue();
+  // A clicker press ("single", "double", "long", or "redouble": a second press right after a single, which
+  // takes the single back and acts as a double press): everything the board does with it.
+  void clickerPress(const char *pattern);
+  // The clicker's setup, before a court game's first rally (pickleball, badminton), in two steps shown on
+  // the court (no score). 1: the players' places (who plays with whom and at which end, before the match's
+  // first game; who starts in each right court): a press shows the next option, holding the one before, a
+  // double press goes on. 2: the serving team: a press swaps it, a double press starts play, holding goes
+  // back. setupStage(): 0 (not in setup), 1 or 2.
+  bool clickerSetup();
+  int setupStage();
   // A short full-screen note on the board (the clicker's undo, rematch, next game), and "something
   // happened" for the idle dimming (a clicker press). Neither is part of the API (C++ version only).
   struct Note {
@@ -119,6 +130,11 @@ class App {
     string top, bottom;
   } note;
   int poke = 0;
+  struct SaveStats {  // flash saves since start-up: how many, the last and the slowest (C++ only)
+    long n = 0;
+    double lastMs = 0, maxMs = 0;
+    string maxPath;
+  } saveStats;
   void boardNote(const string &top, const string &bottom = "") {
     note.n++;
     note.top = top;
@@ -139,6 +155,21 @@ class App {
   std::function<void()> rebootFn;
   double saveDue = -1, rebootDue = -1;
   std::vector<long> unsyncedIds;
+  enum { SINGLE_NONE, SINGLE_POINT, SINGLE_OPTION, SINGLE_SERVE, SINGLE_CONTINUE };
+  int lastSingle = SINGLE_NONE;  // what the last clicker press did, if it was a single (for "redouble")
+  JsonDocument backDoc;  // the match as it was when the clicker started the next game or a rematch
+  long backGame = -1;    // that new game (its id); -1: nothing to go back to
+  bool setupTouched = false;  // a press has been made in the current setup
+  bool clickerBack();    // holding first thing in that game's setup: back to the finished game, point undone
+  long setupDone = -1;   // the game (its id) whose clicker setup is done
+  long setupGame = -1;   // the game the setup below belongs to
+  int setupAt = 1;       // its step: 1 the players' places, 2 the serving team
+  int setupOpt = 0;      // the players' option shown
+  std::vector<string> setupPlayers;  // the players (A's, then B's) when the setup began
+  int setupLineups();    // how many team line-ups can be chosen
+  int setupOptions();    // how many player options (line-ups x right-court starts)
+  void setupShow();      // put option setupOpt on the court
+  void setupPos(int sv, int r0, int r1);
 
   string p(const string &name) const { return dir + "/" + name; }
   string gamePath(long gid) const;

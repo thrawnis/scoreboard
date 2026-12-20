@@ -4,10 +4,13 @@ A Wi-Fi scoreboard for pickleball and other sports, running on a Raspberry Pi Pi
 CircuitPython. It drives a 64x64 LED board (two 64x32 HUB75 panels stacked) and serves a phone-friendly
 web app for scoring and settings. It makes its own Wi-Fi network, or joins yours.
 
-> **Two versions:** the board now runs the **Arduino version** in [`arduino/`](arduino/README.md): the same
-> web app, API and layouts, rewritten in C++, with a Bluetooth clicker and much more free RAM. This README
-> describes the original CircuitPython version (the files in this folder), which still works and is
-> what the Arduino version was ported from and is tested against.
+> **Two versions:** the board runs the **Arduino version** in [`arduino/`](arduino/README.md), the one
+> to use and develop: the same web app and API, rewritten in C++, with Bluetooth clickers, the clicker's
+> setup steps, the L/R player layout for court sports and much more free RAM. The original **CircuitPython
+> version** this README describes (the files in this folder) is **legacy**: it still works and its app is
+> still the reference for the API (`board.py difftest` checks the C++ app answers every request the same
+> way), but the board's newer features (the clicker, its setup, the new layouts and animations) are only
+> in the Arduino version, and the two are expected to drift apart.
 
 > This repository is public. Never commit Wi-Fi passwords or other secrets: `settings.toml` and
 > `wifi.json` are git-ignored on purpose.

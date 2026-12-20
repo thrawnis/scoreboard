@@ -238,6 +238,8 @@ button.i.on { background: var(--ink); color: var(--bg); }
         </div>
       </div>
 
+      <div id="remote-setup" class="card setup" hidden></div>
+
       <div id="setup" class="card setup" hidden>
         <h3>Before the first serve</h3>
         <div class="field"><span class="lbl2">Serving first</span><div class="seg" id="setup-serve"></div></div>
@@ -277,7 +279,7 @@ button.i.on { background: var(--ink); color: var(--bg); }
       <div class="field" id="colors-row"><span class="lbl2">Team colours</span>
         <div id="color-rows"></div>
         <button type="button" id="colors-reset" class="small" style="margin-top:4px;padding:7px 10px">Reset to red and blue</button></div>
-      <div class="field" id="court-row"><span class="lbl2">Court view on the board<button type="button" class="i" data-i="i-court" aria-label="More info">i</button></span><div class="more" id="i-court" hidden>Pickleball and badminton: which side each team's right-hand court is drawn on.</div>
+      <div class="field" id="court-row" hidden><span class="lbl2">Court view on the board<button type="button" class="i" data-i="i-court" aria-label="More info">i</button></span><div class="more" id="i-court" hidden>Pickleball and badminton: which side each team's right-hand court is drawn on.</div>
         <div class="seg" id="court"><button data-v="over">Above</button><button data-v="mirror">Mirrored</button><button data-v="same">Right on right</button></div></div>
       <div class="field"><span class="lbl2">Remote's team<button type="button" class="i" data-i="i-remote" aria-label="More info">i</button></span><div class="more" id="i-remote" hidden>The Apple Watch / Siri "point" shortcut scores for this team, "loss" for the other. In timed games, which have no serve, a clicker press scores for this team and a double press for the other.</div>
         <div class="seg" id="remote-team"><button data-v="0">Team A</button><button data-v="1">Team B</button></div></div>
@@ -741,6 +743,14 @@ function render() {
   $("#alert").hidden = !(al && al.k === "switch");
   $("#alert").textContent = "Switch ends";
 
+  // being set up with the clicker (the board's own setup steps; C++ firmware only)
+  const rs = S.remote_setup || 0;
+  $("#remote-setup").hidden = !rs;
+  if (rs) $("#remote-setup").innerHTML = "<h3>Setting up on the remote</h3><p class=\"small\" style=\"margin:6px 0 0\">" +
+    (rs === 1 ? "Step 1 of 2: <b>players</b>. Press for the next arrangement, hold for the one before, double press to go on."
+              : "Step 2 of 2: <b>serve</b>. Press to swap the serving team, double press to start, hold to go back.") +
+    " Or choose below.</p>";
+
   // before the first point
   const setup = $("#setup");
   setup.hidden = !g.can_setup || g.over || g.layout !== "standard";
@@ -983,9 +993,10 @@ function renderMatchForm() {
   $("#mf-teams").innerHTML = Array.from({length: teamCount(c)}, (_, t) => {
     const tm = form.teams[t];
     const players = Array.from({length: np}, (_, i) => i);
-    const hint = i => !doubles ? "Player" : sp === SPORTS.pickleball || sp === SPORTS.badminton ? "Player " + (i + 1) + (i === 0 ? " (starts right)" : " (starts left)") : "Player " + (i + 1);
+    // the court sports: where each player starts (the first in the right court)
+    const hint = i => !doubles ? "Player name" : sp === SPORTS.pickleball || sp === SPORTS.badminton ? "Player " + (i + 1) + " \u2013 " + (i === 0 ? "Right" : "Left") : "Player " + (i + 1) + " name";
     return '<div class="teamform c' + t + '" style="border-left-color:var(--c)"><div class="field"><label>Team ' + LETTERS[t] + ' name</label><input type="text" list="dl-names" maxlength="16" placeholder="Team ' + LETTERS[t] + '" data-tname="' + t + '" value="' + esc(tm.name) + '"></div>' +
-      '<div class="grid2">' + players.map(i => '<div class="field"><label>' + hint(i) + ' name <span class="small">(1–5 letters)</span></label><input type="text" list="dl-players" minlength="1" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="e.g. MIKE" data-pl="' + t + "," + i + '" value="' + esc(tm.players[i] || "") + '"></div>').join("") + "</div></div>";
+      '<div class="grid2">' + players.map(i => '<div class="field"><label>' + hint(i) + ' <span class="small">(1–5 letters)</span></label><input type="text" list="dl-players" minlength="1" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="e.g. MIKE" data-pl="' + t + "," + i + '" value="' + esc(tm.players[i] || "") + '"></div>').join("") + "</div></div>";
   }).join("");
   $("#mf-first").parentElement.hidden = c.sport === "timed";
   $("#mf-first").innerHTML = [0, 1].map(t => '<button data-first="' + t + '" class="' + (form.first === t ? "on" : "") + '">' + esc(form.teams[t].name || "Team " + "AB"[t]) + "</button>").join("");

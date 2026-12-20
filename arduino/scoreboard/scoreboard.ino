@@ -293,7 +293,7 @@ static const char *HELP =
     "  fill RRGGBB [secs]   one colour on every LED, default 15 s\n"
     "  pair                 listen for another clicker (up to 4) for a minute\n"
     "  forget               forget every clicker (the next one heard is paired)\n"
-    "  press P              act as a clicker press: single, double or long\n"
+    "  press P              act as a clicker press: single, double, long or redouble\n"
     "  reboot | bootloader  restart (into the firmware-update drive)";
 
 struct SerialSink : app::Sink {
@@ -310,27 +310,8 @@ static void apiPrint(const char *method, const std::string &path, const std::str
   Serial.print("\r\n");
 }
 
-// A clicker press pattern ("single", "double", "long"): do what Settings says.
-// The board says what happened when it isn't plain from the score: UNDO, REMATCH, GAME 2, NO MATCH.
-static void clickerPress(const char *pattern) {
-  theApp->poke++;  // wakes a board dimmed for being idle
-  std::string action = theApp->clickerAction(pattern);
-  if (action == "none") return;
-  if (action != "undo") {
-    std::string did = theApp->clickerContinue();  // game or match over: carry on
-    if (!did.empty()) {
-      theApp->boardNote(did);
-      return;
-    }
-  }
-  JsonDocument q;
-  q.to<JsonObject>();
-  app::Reply r = theApp->handle("POST", "/api/w/" + theApp->clickerEndpoint(action), q.as<JsonObjectConst>(), "");
-  if (r.code == 200 && action == "undo")
-    theApp->boardNote("UNDO");
-  else if (r.code != 200 && !theApp->match)
-    theApp->boardNote("NO", "MATCH");
-}
+// A clicker press pattern ("single", "double", "long"): App::clickerPress
+static void clickerPress(const char *pattern) { theApp->clickerPress(pattern); }
 
 static void command(String line) {
   line.trim();
@@ -351,6 +332,9 @@ static void command(String line) {
                    (clicker.pairing() ? ", pairing" : "")).c_str(),
                   rp2040.getFreeHeap(), millis() / 1000, why >= 0 && why < 8 ? REASONS[why] : "?",
                   panelsReady ? (unsigned long)matrix->getFrameCount() : 0UL);
+    const app::App::SaveStats &ss = theApp->saveStats;
+    Serial.printf("saves %ld  last %.0f ms  slowest %.0f ms (%s)\n", ss.n, ss.lastMs, ss.maxMs,
+                  ss.maxPath.empty() ? "-" : ss.maxPath.c_str());
   } else if (cmd == "a" || cmd == "b" || cmd == "point" || cmd == "loss" || cmd == "u") {
     apiPrint("POST", cmd == "u" ? "/api/w/undo" : ("/api/w/" + std::string(cmd.c_str())), "");
   } else if (cmd == "api") {

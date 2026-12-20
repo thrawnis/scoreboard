@@ -189,10 +189,10 @@ void Clicker::begin(std::function<void(const char *)> a, std::function<void(int,
   hci.begin();
   {
     BluetoothLock l;
-    // Connecting listens 30 ms of every 300 ms: listening non-stop made the radio draw current in bursts,
-    // which showed as a flicker on the panels. A waking clicker repeats itself, so it is still heard
-    // within a second or two.
-    gap_set_connection_parameters(0x01E0, 0x0030, 6, 12, 0, 400, 2, 30);
+    // Connecting (only while a paired clicker isn't connected) listens 60 ms of every 300 ms: listening
+    // non-stop made the radio draw current in bursts, which showed as a flicker on the panels. 30 ms in 300
+    // was tried first; twice that halves the wait for a waking clicker (back to 0x0030 if it flickers).
+    gap_set_connection_parameters(0x01E0, 0x0060, 6, 12, 0, 400, 2, 30);
   }
   for (int i = 0; i < MAX; i++)
     if (remotes[i].used) watch(i);
@@ -386,13 +386,25 @@ void Clicker::loop() {
     if (r.down && !r.longSent && now - r.downAt >= LONG_MS) {
       r.longSent = true;
       r.presses = 0;
+      r.singleSent = false;
       if (act) act("long");
     }
     if (r.down && now - r.downAt > 5000) r.down = false;  // a release that never came
-    if (!r.down && r.presses > 0 && now - r.upAt >= DOUBLE_MS) {
-      const char *what = r.presses >= 2 ? "double" : "single";
+    // A press acts at once on its release ("single"); a second release within DOUBLE_MS turns it into a
+    // double press ("redouble": the app takes the single back and does the double press instead).
+    if (r.presses == 1 && !r.singleSent) {
+      r.singleSent = true;
+      if (act) act("single");
+    }
+    if (r.presses >= 2) {
+      bool undoFirst = r.singleSent;
       r.presses = 0;
-      if (act) act(what);
+      r.singleSent = false;
+      if (act) act(undoFirst ? "redouble" : "double");
+    }
+    if (!r.down && r.presses == 1 && now - r.upAt >= DOUBLE_MS) {
+      r.presses = 0;
+      r.singleSent = false;
     }
   }
 }
